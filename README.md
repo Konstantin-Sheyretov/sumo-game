@@ -16,7 +16,10 @@ Each round has two phases.
   - **left** or **right:** turn 90° that way, then move one square;
   - **stay**;
 - the priority is a number from 1 to 4. Each number can be used once. After a player
-  has used all four, they get them all back.
+  has used all of them, they get all four back.
+- In the first cycle each player is missing one token, set by their random starting
+  track position: the leftmost player loses 1 (the highest priority), the next loses
+  2, then 3, then 4. So the first cycle is 3 rounds long.
 
 After locking in, the plan is hidden and the device is passed to the next player.
 
@@ -36,8 +39,8 @@ the order is fixed when the plans are revealed).
 - Each time a player's move pushes another pawn, that player moves one place left
   on the track.
 
-**End.** The game ends after every player has used all four priority tokens 5 times
-(20 rounds). The player furthest left on the track wins. If only one pawn is left
+**End.** The game ends after every player has used up their priority tokens 5 times
+(19 rounds). The player furthest left on the track wins. If only one pawn is left
 earlier, that pawn wins.
 
 ## Controls

@@ -315,3 +315,7 @@ button#reset {
 #log li.plan { color: var(--muted); }
 #log li.out { font-weight: 600; }
 #log li.win { font-weight: 700; }
+
+.choice.lost {
+  text-decoration: line-through;
+}

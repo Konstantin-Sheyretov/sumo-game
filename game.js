@@ -4,7 +4,8 @@
   const SIZE = 4;
   const PRIORITIES = [1, 2, 3, 4];
   const TOKEN_CYCLES = 5; // the game ends once every player has used all tokens this many times
-  const MAX_ROUNDS = TOKEN_CYCLES * PRIORITIES.length;
+  // The first cycle is one round short, because each player starts without one token.
+  const MAX_ROUNDS = TOKEN_CYCLES * PRIORITIES.length - 1;
   const NAMES = ["Red", "Blue", "Green", "Yellow"];
 
   // Facings in clockwise order, so turning right is +1 and turning left is -1.
@@ -57,14 +58,27 @@
       name: NAMES[i],
       alive: true,
       tokens: PRIORITIES.slice(),
+      cycles: 0, // completed cycles of priority tokens
+      lostToken: null,
       ...s,
     }));
     track = shuffle(players.map((p) => p.id));
+    // For their first cycle, each player loses the token matching their track position:
+    // leftmost loses 1 (the highest priority), next loses 2, and so on.
+    track.forEach((id, i) => {
+      const p = players[id];
+      p.lostToken = PRIORITIES[i];
+      p.tokens = PRIORITIES.filter((n) => n !== p.lostToken);
+    });
     round = 1;
     winner = null;
     endReason = "";
     logEl.innerHTML = "";
     log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`);
+    log(
+      `First cycle without: ${track.map((id) => `${NAMES[id]} token ${players[id].lostToken}`).join(", ")}`,
+      "plan",
+    );
     startPlanning();
   }
 
@@ -120,8 +134,10 @@
     return node;
   }
 
-  function cycleOfRound(r) {
-    return Math.ceil(r / PRIORITIES.length);
+  // All living players plan every round, so they are always on the same cycle.
+  function currentCycle() {
+    const p = alivePlayers()[0];
+    return Math.min(p.cycles + 1, TOKEN_CYCLES);
   }
 
   // ---------- planning ----------
@@ -157,7 +173,11 @@
     const p = planner();
     plans[p.id] = { ...draft };
     p.tokens = p.tokens.filter((t) => t !== draft.priority);
-    if (p.tokens.length === 0) p.tokens = PRIORITIES.slice();
+    if (p.tokens.length === 0) {
+      p.tokens = PRIORITIES.slice();
+      p.cycles++;
+      p.lostToken = null;
+    }
     draft = { command: null, priority: null };
     phase = "handoff";
     render();
@@ -235,7 +255,7 @@
       return endGame(remaining[0], "last pawn standing");
     }
     if (pending().length === 0) {
-      if (round >= MAX_ROUNDS) {
+      if (alivePlayers().every((p) => p.cycles >= TOKEN_CYCLES)) {
         return endGame(players[track[0]], `leftmost on the track after ${TOKEN_CYCLES} full cycles of priority tokens`);
       }
       round++;
@@ -350,7 +370,7 @@
   }
 
   function roundInfo() {
-    return `Round ${round}/${MAX_ROUNDS} · token cycle ${cycleOfRound(round)}/${TOKEN_CYCLES}`;
+    return `Round ${round}/${MAX_ROUNDS} · token cycle ${currentCycle()}/${TOKEN_CYCLES}`;
   }
 
   function renderStatus() {
@@ -466,18 +486,25 @@
       const b = el("button", { type: "button", className: "choice", textContent: n });
       b.dataset.priority = n;
       b.disabled = !me.tokens.includes(n);
-      if (b.disabled) b.title = "Already used — comes back once all 4 are used";
+      if (b.disabled) {
+        b.title =
+          n === me.lostToken
+            ? "Lost for your first cycle (from your starting track position)"
+            : "Already used — comes back once all are used";
+        if (n === me.lostToken) b.classList.add("lost");
+      }
       if (draft.priority === n) b.classList.add("selected");
       b.addEventListener("click", () => choosePriority(n));
       prios.append(b);
     });
 
     const info = [`Facing ${ARROWS[me.facing]} ${me.facing}.`];
+    if (me.lostToken) info.push(`No token ${me.lostToken} this first cycle.`);
     if (draft.command && draft.command !== "stay") {
       const t = resolveCommand(me, draft.command);
       if (!inBounds(t.row, t.col)) info.push("⚠ From here this walks off the board!");
     }
-    if (round === 1) info.push("Round 1: whoever acts last does not move.");
+    if (round === 1) info.push("Round 1: the player last in priority order does not move.");
 
     const lock = el("button", { type: "button", className: "primary", textContent: "Lock in plan" });
     lock.disabled = draft.command === null || draft.priority === null;
