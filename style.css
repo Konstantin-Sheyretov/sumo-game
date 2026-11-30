@@ -83,6 +83,7 @@ h1 { margin: 0 0 8px; }
 /* ---------- board ---------- */
 
 #board {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 6px;
@@ -342,3 +343,31 @@ button#reset {
 .plan-badge.to-left { left: 2px; top: 50%; transform: translateY(-50%); }
 .plan-badge.to-right { right: 2px; top: 50%; transform: translateY(-50%); }
 .plan-badge.stay { right: 2px; bottom: 2px; font-size: 0.7rem; }
+
+/* The referee: a neutral piece that never acts. */
+.referee {
+  position: absolute;
+  inset: 22%;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: clamp(0.9rem, 4vw, 1.4rem);
+  color: #111;
+  background: repeating-linear-gradient(90deg, #fff 0 6px, #111 6px 12px);
+  border: 3px solid #111;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+
+/* Before anyone enters the centre, the referee sits on the point between the 4 central squares. */
+.referee.at-center {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 13%;
+  height: 13%;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+}

@@ -42,6 +42,9 @@
 
   // phase: "planning" | "handoff" | "acting" | "over"
   let players, track, round, phase, planners, planIndex, plans, draft, queue, actIndex, winner, endReason;
+  // The referee never acts. state: "center" (on the point between the 4 central squares),
+  // "square" (on a board square, pushed like a pawn) or "gone" (pushed off the board).
+  let referee;
 
   function shuffle(arr) {
     const a = arr.slice();
@@ -62,6 +65,7 @@
       lostToken: null,
       ...s,
     }));
+    referee = { name: "Referee", state: "center", row: null, col: null };
     track = shuffle(players.map((p) => p.id));
     // For their first cycle, each player loses the token matching their track position:
     // leftmost loses 1 (the highest priority), next loses 2, and so on.
@@ -90,6 +94,18 @@
 
   function playerAt(row, col) {
     return players.find((p) => p.alive && p.row === row && p.col === col);
+  }
+
+  // A player pawn or the referee standing on the square, if any.
+  function pieceAt(row, col) {
+    if (referee.state === "square" && referee.row === row && referee.col === col) return referee;
+    return playerAt(row, col);
+  }
+
+  function isCentral(row, col) {
+    const lo = SIZE / 2 - 1;
+    const hi = SIZE / 2;
+    return row >= lo && row <= hi && col >= lo && col <= hi;
   }
 
   function inBounds(row, col) {
@@ -307,57 +323,94 @@
     if (!inBounds(target.row, target.col)) {
       player.alive = false;
       log(`${player.name} ${turnedText}walks off the board from ${from} and is out!`, "out");
-      track = track.filter((id) => players[id].alive);
+      finishAction();
       return;
     }
 
-    // Collect the contiguous line of pawns in front of the mover.
+    // Collect the contiguous line of pieces (pawns and the referee) in front of the mover.
     const chain = [];
     let r = target.row;
     let c = target.col;
     let p;
-    while (inBounds(r, c) && (p = playerAt(r, c))) {
+    while (inBounds(r, c) && (p = pieceAt(r, c))) {
       chain.push(p);
       r += v.row;
       c += v.col;
     }
 
-    // Shift the line from the far end; anything leaving the board is out.
+    // Shift the line from the far end; anything leaving the board is off.
     for (let i = chain.length - 1; i >= 0; i--) {
       const q = chain[i];
       q.row += v.row;
       q.col += v.col;
-      if (!inBounds(q.row, q.col)) q.alive = false;
+      if (!inBounds(q.row, q.col)) {
+        if (q === referee) referee.state = "gone";
+        else q.alive = false;
+      }
     }
     player.row = target.row;
     player.col = target.col;
 
     let text = `${player.name} ${turnedText}${from} → ${cellName(target.row, target.col)}`;
-    const pushed = chain.filter((q) => q.alive).map((q) => q.name);
-    if (pushed.length) text += `, pushing ${pushed.join(" and ")}`;
+    const pushedNames = chain.filter((q) => q === referee || q.alive).map((q) => q.name);
+    if (pushedNames.length) text += `, pushing ${pushedNames.join(" and ")}`;
     log(text);
-    chain
-      .filter((q) => !q.alive)
-      .forEach((q) => log(`${q.name} was pushed off the board by ${player.name} and is out!`, "out"));
-    chain.filter((q) => q.alive).forEach((q) => cancelIfPushedBack(q, target.facing));
-    // Pawns knocked out before acting no longer act this round.
+
+    // Each piece in the line that directly pushes the next one is responsible for that push.
+    const line = [player, ...chain];
+    for (let i = 0; i < chain.length; i++) {
+      const pusher = line[i];
+      const pushed = line[i + 1];
+      if (pusher === referee) {
+        if (!pushed.alive) log(`${pushed.name} was pushed off the board by the Referee and is out!`, "out");
+        continue;
+      }
+      if (pushed === referee) {
+        if (referee.state === "gone") {
+          pusher.alive = false;
+          log(`${pusher.name} pushed the Referee off the board and is out! The Referee leaves the game.`, "out");
+        } else {
+          moveOnTrack(pusher, +1, "pushed the Referee");
+        }
+      } else {
+        if (!pushed.alive) log(`${pushed.name} was pushed off the board by ${pusher.name} and is out!`, "out");
+        moveOnTrack(pusher, -1, `pushed ${pushed.name}`);
+      }
+    }
+    chain.filter((q) => q !== referee && q.alive).forEach((q) => cancelIfPushedBack(q, target.facing));
+
+    // The first pawn to enter a central square bumps the Referee off the centre point
+    // to the diagonally opposite central square. This does not affect the track.
+    if (referee.state === "center" && player.alive && isCentral(player.row, player.col)) {
+      referee.row = SIZE - 1 - player.row;
+      referee.col = SIZE - 1 - player.col;
+      referee.state = "square";
+      log(`${player.name} enters the centre; the Referee moves to ${cellName(referee.row, referee.col)}.`);
+    }
+
+    finishAction();
+  }
+
+  // Remove knocked-out pawns from the track and from this round's queue.
+  function finishAction() {
+    track = track.filter((id) => players[id].alive);
     queue
       .filter((x) => !x.done && !players[x.id].alive)
       .forEach((x) => {
         x.done = true;
         x.outcome = "out";
       });
-
-    track = track.filter((id) => players[id].alive);
-    if (chain.length) moveLeftOnTrack(player);
   }
 
-  function moveLeftOnTrack(player) {
+  // step -1 moves a player one place left on the track, +1 one place right.
+  function moveOnTrack(player, step, why) {
+    if (!player.alive) return;
+    track = track.filter((id) => players[id].alive);
     const i = track.indexOf(player.id);
-    if (i > 0) {
-      [track[i - 1], track[i]] = [track[i], track[i - 1]];
-      log(`${player.name} moves left on the track.`);
-    }
+    const j = i + step;
+    if (i < 0 || j < 0 || j >= track.length) return;
+    [track[i], track[j]] = [track[j], track[i]];
+    log(`${player.name} ${why} and moves ${step < 0 ? "left" : "right"} on the track.`);
   }
 
   // ---------- rendering ----------
@@ -430,6 +483,10 @@
         const occupant = playerAt(row, col);
         let label = cellName(row, col);
 
+        if (pieceAt(row, col) === referee) {
+          cell.append(el("span", { className: "referee", textContent: "R" }));
+          label += ", Referee";
+        }
         if (occupant) {
           cell.append(pawnEl(occupant, planning ? occupant.id === me.id : occupant.id === actorId));
           label += `, ${occupant.name} pawn facing ${occupant.facing}`;
@@ -459,6 +516,12 @@
         cell.setAttribute("aria-label", label);
         boardEl.append(cell);
       }
+    }
+
+    if (referee.state === "center") {
+      const ref = el("span", { className: "referee at-center", textContent: "R" });
+      ref.setAttribute("aria-label", "Referee on the centre point");
+      boardEl.append(ref);
     }
   }
 

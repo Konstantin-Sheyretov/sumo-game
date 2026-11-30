@@ -36,8 +36,14 @@ the order is fixed when the plans are revealed).
   its move is cancelled.
 - Moving into a pawn pushes it, and any pawns lined up behind it, one square.
 - A pawn that is pushed off the edge, or walks off it, is out.
-- Each time a player's move pushes another pawn, that player moves one place left
-  on the track.
+- In a pushed line, each pawn that directly pushes the next piece moves on the
+  track: one place left for pushing a pawn, one place right for pushing the referee.
+
+**Referee.** A neutral piece that starts on the centre point between the 4 central
+squares. The first pawn to enter a central square sends it to the diagonally opposite
+central square (no track change). After that it is a normal piece that never acts on
+its own and only moves when pushed. A pawn that pushes the referee off the board is
+out, and the referee leaves the game.
 
 **End.** The game ends after every player has used up their priority tokens 5 times
 (19 rounds). The player furthest left on the track wins. If only one pawn is left
