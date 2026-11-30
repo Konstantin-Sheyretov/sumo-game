@@ -319,3 +319,26 @@ button#reset {
 .choice.lost {
   text-decoration: line-through;
 }
+
+/* Revealed plan: an arrow on the side of the pawn it will move towards. */
+.plan-badge {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 1rem;
+  font-weight: 700;
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.plan-badge.to-up { top: 2px; left: 50%; transform: translateX(-50%); }
+.plan-badge.to-down { bottom: 2px; left: 50%; transform: translateX(-50%); }
+.plan-badge.to-left { left: 2px; top: 50%; transform: translateY(-50%); }
+.plan-badge.to-right { right: 2px; top: 50%; transform: translateY(-50%); }
+.plan-badge.stay { right: 2px; bottom: 2px; font-size: 0.7rem; }

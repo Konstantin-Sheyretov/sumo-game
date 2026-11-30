@@ -433,6 +433,17 @@
         if (occupant) {
           cell.append(pawnEl(occupant, planning ? occupant.id === me.id : occupant.id === actorId));
           label += `, ${occupant.name} pawn facing ${occupant.facing}`;
+          // Once plans are revealed, show each pending move's direction on the pawn.
+          const q = phase === "acting" ? queue.find((x) => x.id === occupant.id && !x.done) : null;
+          if (q) {
+            const badge = el("span", {
+              className: `plan-badge ${q.dir ? `to-${q.dir}` : "stay"}`,
+              textContent: q.dir ? ARROWS[q.dir] : "■",
+              title: `${occupant.name} plans to ${commandText(q.command)} (priority ${q.priority})`,
+            });
+            cell.append(badge);
+            label += `, plans to ${q.dir ? `move ${q.dir}` : "stay"}`;
+          }
         }
 
         const cmd = targets[`${row},${col}`];
