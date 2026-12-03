@@ -27,10 +27,11 @@ After locking in, the plan is hidden and the device is passed to the next player
 ties go to whoever is further left on the **track**, which starts in a random order;
 the order is fixed when the plans are revealed).
 
-- The first player still to act chooses to **act now** or **wait**. If they wait, the
-  next player in order chooses, and so on.
-- The last player still to act must act.
-- After someone acts, the choice starts again from the top of the order.
+- Going round in priority order, each player still to act chooses to **act now** or
+  **wait**, then the choice passes to the next player still to act. After the last
+  one, it wraps back to the top.
+- So if you wait, everyone else still to act chooses before you choose again.
+- The player last in priority order among those still to act must act.
 - In round 1 only, the player last in priority order does not move.
 - If a pawn is pushed in the opposite direction to its planned move before it acts,
   its move is cancelled.

@@ -231,7 +231,8 @@
       last.outcome = "skipped (last in round 1)";
       log(`${NAMES[last.id]} is last in priority order in round 1 and does not move.`);
     }
-    actIndex = 0;
+    // actIndex points into `queue` at the player currently being asked.
+    actIndex = queue.findIndex((q) => !q.done);
     render();
   }
 
@@ -242,18 +243,34 @@
 
   // The player currently being asked whether to act now or wait.
   function offered() {
-    return pending()[actIndex];
+    return queue[actIndex];
   }
 
-  // The last player still to act must act.
+  // The player last in priority order among those still to act must act.
   function mustAct() {
-    return actIndex >= pending().length - 1;
+    const p = pending();
+    return offered() === p[p.length - 1];
+  }
+
+  // Pass the choice to the next player still to act, going round in priority order.
+  // So after you wait, everyone else still to act chooses before you choose again.
+  function advance() {
+    for (let step = 1; step <= queue.length; step++) {
+      const i = (actIndex + step) % queue.length;
+      if (!queue[i].done) {
+        actIndex = i;
+        return;
+      }
+    }
   }
 
   function waitTurn() {
     if (phase !== "acting" || mustAct()) return;
-    log(`${NAMES[offered().id]} waits.`);
-    actIndex++;
+    const q = offered();
+    q.waiting = true;
+    log(`${NAMES[q.id]} waits.`);
+    advance();
+    offered().waiting = false;
     render();
   }
 
@@ -261,10 +278,9 @@
     if (phase !== "acting") return;
     const q = offered();
     q.done = true;
+    q.waiting = false;
     q.outcome = "acted";
     performCommand(players[q.id], q.command);
-    // After someone acts, the highest-priority player still to act is asked again.
-    actIndex = 0;
 
     const remaining = alivePlayers();
     if (remaining.length === 1) {
@@ -278,6 +294,8 @@
       startPlanning();
       return;
     }
+    advance();
+    offered().waiting = false;
     render();
   }
 
@@ -620,7 +638,7 @@
     queue.forEach((q) => {
       let text = `${NAMES[q.id]} — priority ${q.priority}: ${commandText(q.command)}`;
       if (q.done) text += ` (${q.outcome})`;
-      else if (pending().indexOf(q) < actIndex) text += " (waiting)";
+      else if (q.waiting) text += " (waiting)";
       list.append(
         el("li", {
           className: `p-text${q.id + 1}` + (q.done ? " done" : "") + (q === current ? " current" : ""),
@@ -645,7 +663,8 @@
     panelEl.append(
       el("p", {
         className: "small",
-        textContent: "In priority order (ties: leftmost on the track), each player acts now or waits. The last one still to act must act.",
+        textContent:
+          "Going round in priority order (ties: leftmost on the track), each player acts now or waits. If you wait, everyone else still to act chooses before you choose again. The player last in priority order among those still to act must act.",
       }),
       list,
       el("div", { className: "act-buttons" }, [actB, waitB]),
