@@ -300,8 +300,34 @@ button:disabled {
   gap: 8px;
 }
 
-button#reset {
+button#reset,
+button#new-game {
   padding: 8px 18px;
+}
+
+/* ---------- setup ---------- */
+
+.setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: fit-content;
+  margin: 8px auto 14px;
+}
+
+.setup-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-row .tag {
+  width: 80px;
+  text-align: center;
+}
+
+.setup-row .choice {
+  height: 38px;
 }
 
 #log {

@@ -39,9 +39,20 @@
   const panelEl = document.getElementById("panel");
   const logEl = document.getElementById("log");
   const resetBtn = document.getElementById("reset");
+  const newGameBtn = document.getElementById("new-game");
 
-  // phase: "planning" | "handoff" | "acting" | "over"
+  const BOT_DELAY = 800; // ms a bot "thinks" before each act/wait choice, so people can follow
+  const SEATS_KEY = "sumo-seats";
+
+  // Who plays each colour: "human" or "bot". Chosen on the setup screen.
+  let seats = loadSeats();
+  let botTimer = null;
+
+  // phase: "setup" | "planning" | "handoff" | "acting" | "over"
   let players, track, round, phase, planners, planIndex, plans, draft, queue, actIndex, winner, endReason;
+  // Each player's tokens at the start of the round. Everyone can work these out from the
+  // revealed priorities, so bots may plan with them without peeking at this round's choices.
+  let publicTokens;
   // The referee never acts. state: "center" (on the point between the 4 central squares),
   // "square" (on a board square, pushed like a pawn) or "gone" (pushed off the board).
   let referee;
@@ -55,7 +66,40 @@
     return a;
   }
 
-  function reset() {
+  function loadSeats() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SEATS_KEY));
+      if (Array.isArray(saved) && saved.length === NAMES.length && saved.every((x) => x === "human" || x === "bot")) {
+        return saved;
+      }
+    } catch (e) {
+      // No storage available: fall back to all humans.
+    }
+    return NAMES.map(() => "human");
+  }
+
+  function saveSeats() {
+    try {
+      localStorage.setItem(SEATS_KEY, JSON.stringify(seats));
+    } catch (e) {
+      // Not saved; the choice still applies to this game.
+    }
+  }
+
+  function isBot(id) {
+    return seats[id] === "bot";
+  }
+
+  function displayName(id) {
+    return isBot(id) ? `${NAMES[id]} 🤖` : NAMES[id];
+  }
+
+  function stopBots() {
+    clearTimeout(botTimer);
+    botTimer = null;
+  }
+
+  function makePlayers() {
     players = START.map((s, i) => ({
       id: i,
       name: NAMES[i],
@@ -66,6 +110,22 @@
       ...s,
     }));
     referee = { name: "Referee", state: "center", row: null, col: null };
+  }
+
+  // The setup screen, where each colour is set to a person or a bot.
+  function showSetup() {
+    stopBots();
+    makePlayers();
+    track = [];
+    round = 1;
+    phase = "setup";
+    logEl.innerHTML = "";
+    render();
+  }
+
+  function reset() {
+    stopBots();
+    makePlayers();
     track = shuffle(players.map((p) => p.id));
     // For their first cycle, each player loses the token matching their track position:
     // leftmost loses 1 (the highest priority), next loses 2, and so on.
@@ -78,6 +138,8 @@
     winner = null;
     endReason = "";
     logEl.innerHTML = "";
+    const bots = players.filter((p) => isBot(p.id)).map((p) => p.name);
+    if (bots.length) log(`Bots: ${bots.join(", ")}`);
     log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`);
     log(
       `First cycle without: ${track.map((id) => `${NAMES[id]} token ${players[id].lostToken}`).join(", ")}`,
@@ -156,6 +218,28 @@
     return Math.min(p.cycles + 1, TOKEN_CYCLES);
   }
 
+  // A copy of the game state for the bot. During planning, tokens are the public ones.
+  function snapshot() {
+    return {
+      size: SIZE,
+      round,
+      maxRounds: MAX_ROUNDS,
+      players: players.map((p) => ({
+        id: p.id,
+        alive: p.alive,
+        row: p.row,
+        col: p.col,
+        facing: p.facing,
+        cycles: p.cycles,
+        tokens: (phase === "planning" || phase === "handoff" ? publicTokens[p.id] : p.tokens).slice(),
+      })),
+      referee: { state: referee.state, row: referee.row, col: referee.col },
+      track: track.slice(),
+      queue: phase === "acting" ? queue.map((q) => ({ id: q.id, command: q.command, priority: q.priority, dir: q.dir, done: q.done })) : null,
+      actIndex: phase === "acting" ? actIndex : 0,
+    };
+  }
+
   // ---------- planning ----------
 
   function startPlanning() {
@@ -163,9 +247,42 @@
     plans = {};
     planners = alivePlayers().map((p) => p.id);
     planIndex = 0;
+    publicTokens = players.map((p) => p.tokens.slice());
     draft = { command: null, priority: null };
     log(`— Round ${round}/${MAX_ROUNDS}: planning —`, "round");
-    render();
+    advancePlanning();
+  }
+
+  // Let bots plan until it is a person's turn; once everyone has planned, act.
+  function advancePlanning() {
+    while (planIndex < planners.length && isBot(planners[planIndex])) {
+      const id = planners[planIndex];
+      commitPlan(players[id], SumoBot.plan(snapshot(), id));
+      planIndex++;
+    }
+    if (planIndex < planners.length) {
+      phase = "planning";
+      draft = { command: null, priority: null };
+      render();
+    } else {
+      startActing();
+    }
+  }
+
+  function commitPlan(p, plan) {
+    plans[p.id] = { command: plan.command, priority: plan.priority };
+    p.tokens = p.tokens.filter((t) => t !== plan.priority);
+    if (p.tokens.length === 0) {
+      p.tokens = PRIORITIES.slice();
+      p.cycles++;
+      p.lostToken = null;
+    }
+  }
+
+  // Index of the next person (not a bot) still to plan after `from`, or -1.
+  function nextHumanPlanner(from) {
+    for (let i = from + 1; i < planners.length; i++) if (!isBot(planners[i])) return i;
+    return -1;
   }
 
   function planner() {
@@ -186,14 +303,7 @@
 
   function lockIn() {
     if (phase !== "planning" || draft.command === null || draft.priority === null) return;
-    const p = planner();
-    plans[p.id] = { ...draft };
-    p.tokens = p.tokens.filter((t) => t !== draft.priority);
-    if (p.tokens.length === 0) {
-      p.tokens = PRIORITIES.slice();
-      p.cycles++;
-      p.lostToken = null;
-    }
+    commitPlan(planner(), draft);
     draft = { command: null, priority: null };
     phase = "handoff";
     render();
@@ -202,12 +312,7 @@
   function continueFromHandoff() {
     if (phase !== "handoff") return;
     planIndex++;
-    if (planIndex < planners.length) {
-      phase = "planning";
-      render();
-    } else {
-      startActing();
-    }
+    advancePlanning();
   }
 
   // ---------- acting ----------
@@ -262,6 +367,18 @@
         return;
       }
     }
+  }
+
+  // Ask the bot whose turn it is to act or wait, after a short pause.
+  function scheduleBot() {
+    stopBots();
+    if (phase !== "acting" || !isBot(offered().id)) return;
+    botTimer = setTimeout(() => {
+      botTimer = null;
+      if (phase !== "acting" || !isBot(offered().id)) return;
+      if (SumoBot.actOrWait(snapshot(), offered().id) === "wait" && !mustAct()) waitTurn();
+      else actNow();
+    }, BOT_DELAY);
   }
 
   function waitTurn() {
@@ -438,6 +555,9 @@
     renderTrack();
     renderBoard();
     renderPanel();
+    newGameBtn.hidden = phase === "setup";
+    resetBtn.hidden = phase === "setup";
+    scheduleBot();
   }
 
   function roundInfo() {
@@ -447,14 +567,17 @@
   function renderStatus() {
     let text;
     let color = "var(--fg)";
-    if (phase === "planning") {
+    if (phase === "setup") {
+      text = "New game: choose who plays";
+    } else if (phase === "planning") {
       text = `${planner().name}, plan your action`;
       color = `var(--p${planner().id + 1})`;
     } else if (phase === "handoff") {
       text = "Planning…";
     } else if (phase === "acting") {
       const q = offered();
-      text = mustAct() ? `${NAMES[q.id]} must act now` : `${NAMES[q.id]}: act now or wait?`;
+      if (isBot(q.id)) text = `${displayName(q.id)} is thinking…`;
+      else text = mustAct() ? `${NAMES[q.id]} must act now` : `${NAMES[q.id]}: act now or wait?`;
       color = `var(--p${q.id + 1})`;
     } else {
       text = `${winner.name} wins!`;
@@ -462,14 +585,15 @@
     }
     statusEl.textContent = text;
     statusEl.style.color = color;
-    document.getElementById("round").textContent = roundInfo();
+    document.getElementById("round").textContent = phase === "setup" ? "" : roundInfo();
   }
 
   function renderTrack() {
     trackEl.innerHTML = "";
+    if (phase === "setup") return;
     trackEl.append(el("span", { className: "track-label", textContent: "Track:" }));
     track.forEach((id) => {
-      trackEl.append(el("span", { className: `tag p${id + 1}`, textContent: NAMES[id] }));
+      trackEl.append(el("span", { className: `tag p${id + 1}`, textContent: displayName(id) }));
     });
     players
       .filter((p) => !p.alive)
@@ -555,10 +679,46 @@
 
   function renderPanel() {
     panelEl.innerHTML = "";
-    if (phase === "planning") renderPlanningPanel();
+    if (phase === "setup") renderSetupPanel();
+    else if (phase === "planning") renderPlanningPanel();
     else if (phase === "handoff") renderHandoffPanel();
     else if (phase === "acting") renderActingPanel();
     else renderOverPanel();
+  }
+
+  function renderSetupPanel() {
+    const rows = el("div", { className: "setup" });
+    players.forEach((p) => {
+      const row = el("div", { className: "setup-row" }, [
+        el("span", { className: `tag p${p.id + 1}`, textContent: p.name }),
+      ]);
+      for (const [value, label] of [["human", "Person"], ["bot", "Bot 🤖"]]) {
+        const b = el("button", { type: "button", className: "choice wide", textContent: label });
+        b.dataset.seat = `${p.id}-${value}`;
+        b.setAttribute("aria-pressed", String(seats[p.id] === value));
+        if (seats[p.id] === value) b.classList.add("selected");
+        b.addEventListener("click", () => {
+          seats[p.id] = value;
+          saveSeats();
+          render();
+        });
+        row.append(b);
+      }
+      rows.append(row);
+    });
+
+    const allBots = seats.every((x) => x === "bot");
+    const start = el("button", {
+      type: "button",
+      className: "primary",
+      textContent: allBots ? "Start game (watch the bots)" : "Start game",
+    });
+    start.addEventListener("click", reset);
+    panelEl.append(
+      el("p", { className: "small", textContent: "Set each colour to a person or a bot. Bots plan instantly and choose act or wait on their own." }),
+      rows,
+      start,
+    );
   }
 
   function renderPlanningPanel() {
@@ -616,8 +776,9 @@
 
   function renderHandoffPanel() {
     const done = players[planners[planIndex]];
-    const last = planIndex + 1 >= planners.length;
-    const next = last ? null : players[planners[planIndex + 1]];
+    const nextIndex = nextHumanPlanner(planIndex);
+    const last = nextIndex < 0;
+    const next = last ? null : players[planners[nextIndex]];
     panelEl.append(
       el("p", { className: "handoff", textContent: `${done.name}'s plan is locked in and hidden.` }),
       el("p", { textContent: last ? "All plans are locked in." : `Pass the device to ${next.name}.` }),
@@ -636,7 +797,7 @@
     const current = offered();
     const list = el("ol", { className: "queue" });
     queue.forEach((q) => {
-      let text = `${NAMES[q.id]} — priority ${q.priority}: ${commandText(q.command)}`;
+      let text = `${displayName(q.id)} — priority ${q.priority}: ${commandText(q.command)}`;
       if (q.done) text += ` (${q.outcome})`;
       else if (q.waiting) text += " (waiting)";
       list.append(
@@ -647,16 +808,18 @@
       );
     });
 
+    const botTurn = isBot(current.id);
     const actB = el("button", {
       type: "button",
       className: "primary",
-      textContent: `Act now: ${commandText(current.command)}`,
+      textContent: botTurn ? `${displayName(current.id)} is choosing…` : `Act now: ${commandText(current.command)}`,
     });
+    actB.disabled = botTurn;
     actB.dataset.act = "now";
     actB.addEventListener("click", actNow);
     const waitB = el("button", { type: "button", textContent: "Wait", className: "secondary" });
     waitB.dataset.act = "wait";
-    waitB.disabled = mustAct();
+    waitB.disabled = botTurn || mustAct();
     if (waitB.disabled) waitB.title = "Last player still to act — must act now";
     waitB.addEventListener("click", waitTurn);
 
@@ -675,7 +838,12 @@
   function renderOverPanel() {
     const b = el("button", { type: "button", className: "primary", textContent: "Play again" });
     b.addEventListener("click", reset);
-    panelEl.append(el("p", { className: "handoff", textContent: `${winner.name} wins — ${endReason}.` }), b);
+    const change = el("button", { type: "button", className: "secondary", textContent: "Change players" });
+    change.addEventListener("click", showSetup);
+    panelEl.append(
+      el("p", { className: "handoff", textContent: `${displayName(winner.id)} wins — ${endReason}.` }),
+      el("div", { className: "act-buttons" }, [b, change]),
+    );
   }
 
   // ---------- input ----------
@@ -683,6 +851,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (phase === "acting") {
+      if (isBot(offered().id)) return;
       if (e.key === "Enter" && e.target.tagName !== "BUTTON") actNow();
       else if (e.key === "w" || e.key === "W") waitTurn();
       return;
@@ -700,5 +869,6 @@
   });
 
   resetBtn.addEventListener("click", reset);
-  reset();
+  newGameBtn.addEventListener("click", showSetup);
+  showSetup();
 })();

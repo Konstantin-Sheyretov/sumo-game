@@ -50,6 +50,28 @@ out, and the referee leaves the game.
 (19 rounds). The player furthest left on the track wins. If only one pawn is left
 earlier, that pawn wins.
 
+## Bots
+
+Click **New game** to choose, for each colour, whether a person or a bot plays it (the
+choice is remembered in the browser). Any mix works, including four bots to watch.
+
+The bot (`bot.js`) works in two steps:
+
+- **Planning:** it tries every plan it can make (command × token) against 40 sampled
+  guesses of the other players' plans, solves the acting phase for each, and keeps the
+  plan with the best average result. It only uses public information: positions, the
+  track, and the tokens everyone has left at the start of the round.
+- **Acting:** once plans are revealed, it searches every act/wait order and picks the
+  choice that is best for itself, assuming every other player does the same.
+
+Positions are scored by track place (worth more as the game nears its end), how many
+opponents could push the pawn off next round, how many it could push off, and how close
+it is to the edge.
+
+To test the bot without a browser, run `node tools/selfplay.js [games] [seats]`, where
+`seats` is 4 letters, `b` for the bot and `r` for a random player (default `brrr`).
+Against three random players the bot wins about 85–90% of games.
+
 ## Controls
 
 Click a highlighted square (or your own pawn to stay), or use the keys: **↑**
