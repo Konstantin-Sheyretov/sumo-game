@@ -7,7 +7,7 @@
 //     referee: { state: "center" | "square" | "gone", row, col },
 //     track: [player ids, leftmost first],
 //     queue: [{ id, command, priority, dir, done }] | null,   // acting phase only
-//     actIndex,                                               // acting phase only
+//     actIndex,          // acting phase only: index into queue of the player being asked
 //   }
 //
 // Two decisions:
@@ -250,6 +250,25 @@
     return `${ps}|${s.referee.state}${s.referee.row}${s.referee.col}|${s.track.join("")}|${q}|${actIndex}`;
   }
 
+  // `actIndex` is an index into the whole queue (in priority order) of the player being
+  // offered the choice. After that player acts or waits, the choice passes to the next
+  // player still to act, wrapping back to the top: someone who waits only chooses again
+  // after everyone else still to act has chosen. The player last in priority order among
+  // those still to act must act, so every pass round the queue has at least one action.
+
+  // Index of the next player still to act after `i` (wrapping), or -1 if none.
+  function nextPending(queue, i) {
+    for (let step = 1; step <= queue.length; step++) {
+      const j = (i + step) % queue.length;
+      if (!queue[j].done) return j;
+    }
+    return -1;
+  }
+
+  function firstPending(queue) {
+    return queue.findIndex((q) => !q.done);
+  }
+
   // Returns { values, choice } for the player being offered the choice at `actIndex`.
   function solve(s, actIndex, memo) {
     const pending = s.queue.filter((q) => !q.done);
@@ -258,18 +277,20 @@
       const gameOver = aliveCount <= 1 || (s.round >= s.maxRounds && pending.length === 0);
       return { values: scoreAll(s, gameOver), choice: null };
     }
+    // The offered player may have been taken out of the queue (cancelled or knocked out).
+    if (actIndex < 0 || s.queue[actIndex].done) actIndex = nextPending(s.queue, actIndex < 0 ? -1 : actIndex);
     const k = key(s, actIndex);
     if (memo.has(k)) return memo.get(k);
 
-    const q = pending[actIndex];
+    const q = s.queue[actIndex];
     const next = clone(s);
-    next.queue.find((x) => x.id === q.id && !x.done).done = true;
+    next.queue[actIndex].done = true;
     perform(next, q.id, q.command);
-    const act = solve(next, 0, memo);
+    const act = solve(next, nextPending(next.queue, actIndex), memo);
 
     let result = { values: act.values, choice: "act" };
-    if (actIndex < pending.length - 1) {
-      const wait = solve(s, actIndex + 1, memo);
+    if (q !== pending[pending.length - 1]) {
+      const wait = solve(s, nextPending(s.queue, actIndex), memo);
       if (wait.values[q.id] > act.values[q.id] + 1e-9) result = { values: wait.values, choice: "wait" };
     }
     memo.set(k, result);
@@ -279,8 +300,9 @@
   function actOrWait(state, id) {
     const s = clone(state);
     const pending = s.queue.filter((q) => !q.done);
-    if (s.actIndex >= pending.length - 1) return "act";
-    if (pending[s.actIndex].id !== id) return "act";
+    const q = s.queue[s.actIndex];
+    if (!q || q.done || q.id !== id) return "act";
+    if (q === pending[pending.length - 1]) return "act";
     return solve(s, s.actIndex, new Map()).choice || "act";
   }
 
@@ -352,8 +374,8 @@
       for (const others of sampled) {
         const n = clone(s);
         n.queue = buildQueue(n, { ...others, [id]: mp });
-        n.actIndex = 0;
-        total += solve(n, 0, new Map()).values[id];
+        n.actIndex = firstPending(n.queue);
+        total += solve(n, n.actIndex, new Map()).values[id];
       }
       const lastOfCycle = me.tokens.length === 1;
       const cost = lastOfCycle ? 0 : W.tokenCost[mp.priority] || 0;
@@ -364,7 +386,7 @@
     return top[Math.floor(rand() * top.length)].plan;
   }
 
-  const api = { plan, actOrWait, perform, buildQueue, clone, solve, legalPlans, scoreAll };
+  const api = { plan, actOrWait, perform, buildQueue, clone, solve, legalPlans, scoreAll, nextPending, firstPending };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SumoBot = api;
 })(typeof window !== "undefined" ? window : globalThis);

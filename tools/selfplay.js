@@ -63,23 +63,25 @@ function playGame(seats) {
       }
     }
     s.queue = Bot.buildQueue(s, plans);
-    s.actIndex = 0;
+    // The choice goes round in priority order; the last player still to act must act.
+    s.actIndex = Bot.firstPending(s.queue);
     for (;;) {
       const pending = s.queue.filter((q) => !q.done);
       if (pending.length === 0) break;
-      const q = pending[s.actIndex];
-      const mustAct = s.actIndex >= pending.length - 1;
+      if (s.queue[s.actIndex].done) s.actIndex = Bot.nextPending(s.queue, s.actIndex);
+      const q = s.queue[s.actIndex];
+      const mustAct = q === pending[pending.length - 1];
       let choice = "act";
       if (!mustAct) {
         choice = seats[q.id] === "b" ? Bot.actOrWait(s, q.id) : Math.random() < 0.5 ? "act" : "wait";
       }
       if (choice === "wait") {
-        s.actIndex++;
+        s.actIndex = Bot.nextPending(s.queue, s.actIndex);
         continue;
       }
       q.done = true;
       Bot.perform(s, q.id, q.command);
-      s.actIndex = 0;
+      if (s.queue.some((x) => !x.done)) s.actIndex = Bot.nextPending(s.queue, s.actIndex);
       const left = s.players.filter((p) => p.alive);
       if (left.length === 1) return left[0].id;
       if (left.length === 0) return null;
