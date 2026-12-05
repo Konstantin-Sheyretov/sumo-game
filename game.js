@@ -707,6 +707,30 @@
     );
   }
 
+  // The priority tokens each other player had left when this round's planning began.
+  // This is public: everyone can work it out from the priorities revealed so far.
+  function othersTokensEl(me) {
+    const box = el("div", { className: "others-tokens" }, [
+      el("p", { className: "small", textContent: "Other players' tokens at the start of planning:" }),
+    ]);
+    for (const p of alivePlayers()) {
+      if (p.id === me.id) continue;
+      const left = publicTokens[p.id];
+      const row = el("div", { className: "tokens-row" }, [
+        el("span", { className: `tag p${p.id + 1}`, textContent: displayName(p.id) }),
+      ]);
+      for (const n of PRIORITIES) {
+        const has = left.includes(n);
+        const chip = el("span", { className: "token" + (has ? "" : " used"), textContent: n });
+        chip.title = has ? `${p.name} has token ${n}` : `${p.name} does not have token ${n} this round`;
+        row.append(chip);
+      }
+      row.setAttribute("aria-label", `${p.name} has tokens ${left.join(", ") || "none"}`);
+      box.append(row);
+    }
+    return box;
+  }
+
   function renderPlanningPanel() {
     const me = planner();
 
@@ -752,6 +776,7 @@
       cmds,
       prios,
       el("p", { className: "info", textContent: info.join(" ") }),
+      othersTokensEl(me),
       el("p", {
         className: "small",
         textContent: "Keys: ↑ forward, ← left, → right, ↓/S stay, 1–4 priority, Enter to lock in. Others: look away!",

@@ -397,3 +397,43 @@ button#new-game {
   transform: translate(-50%, -50%);
   z-index: 3;
 }
+
+/* Other players' priority tokens shown during planning. */
+.others-tokens {
+  margin: 4px auto 10px;
+}
+
+.others-tokens .small {
+  margin: 4px 0;
+}
+
+.tokens-row {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  margin: 4px 0;
+}
+
+.tokens-row .tag {
+  min-width: 84px;
+  text-align: center;
+  margin-right: 4px;
+}
+
+.token {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  border: 2px solid var(--fg);
+}
+
+.token.used {
+  opacity: 0.25;
+  text-decoration: line-through;
+  border-style: dashed;
+}

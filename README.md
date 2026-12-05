@@ -21,6 +21,8 @@ Each round has two phases.
   track position: the leftmost player loses 1 (the highest priority), the next loses
   2, then 3, then 4. So the first cycle is 3 rounds long.
 
+While planning, you can see which priority tokens each other player had left when the
+round's planning began (that's public: it follows from the priorities already revealed).
 After locking in, the plan is hidden and the device is passed to the next player.
 
 **Acting.** All plans are revealed. Players are taken in priority order (1 first;
