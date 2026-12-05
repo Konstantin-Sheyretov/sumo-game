@@ -14,7 +14,7 @@ Each round has two phases.
 - the command is one of:
   - **forward:** move one square ahead;
   - **left** or **right:** turn 90° that way, then move one square;
-  - **stay**;
+  - **stay:** when you act on it, you may also turn your pawn to face any direction;
 - the priority is a number from 1 to 4. Each number can be used once. After a player
   has used all of them, they get all four back.
 - In the first cycle each player is missing one token, set by their random starting
@@ -67,11 +67,12 @@ The bot (`bot.js`) works in two steps:
   plan with the best average result. It only uses public information: positions, the
   track, and the tokens everyone has left at the start of the round.
 - **Acting:** once plans are revealed, it searches every act/wait order and picks the
-  choice that is best for itself, assuming every other player does the same.
+  choice that is best for itself, assuming every other player does the same. When it
+  acts on a stay plan, it turns to whichever facing scores best.
 
 Positions are scored by track place (worth more as the game nears its end), how many
-opponents could push the pawn off next round, how many it could push off, and how close
-it is to the edge.
+opponents could push the pawn off next round, how many it could push off, how close
+it is to the edge, and how many of its moves would keep it on the board.
 
 To test the bot without a browser, run `node tools/selfplay.js [games] [seats]`, where
 `seats` is 4 letters, `b` for the bot and `r` for a random player (default `brrr`).

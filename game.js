@@ -364,8 +364,9 @@
   // the bot's button; then the bot chooses and its choice is carried out.
   function botStep() {
     if (phase !== "acting" || !isBot(offered().id)) return;
-    if (SumoBot.actOrWait(snapshot(), offered().id) === "wait" && !mustAct()) waitTurn();
-    else actNow();
+    const q = offered();
+    if (SumoBot.actOrWait(snapshot(), q.id) === "wait" && !mustAct()) waitTurn();
+    else actNow(q.command === "stay" ? SumoBot.stayFacing(snapshot(), q.id) : undefined);
   }
 
   function waitTurn() {
@@ -378,13 +379,14 @@
     render();
   }
 
-  function actNow() {
+  // `facing`: for a "stay" plan, the way the pawn turns to face as it stays (optional).
+  function actNow(facing) {
     if (phase !== "acting") return;
     const q = offered();
     q.done = true;
     q.waiting = false;
     q.outcome = "acted";
-    performCommand(players[q.id], q.command);
+    performCommand(players[q.id], q.command, q.command === "stay" ? facing : undefined);
 
     const remaining = alivePlayers();
     if (remaining.length === 1) {
@@ -426,7 +428,7 @@
     render();
   }
 
-  function performCommand(player, command) {
+  function performCommand(player, command, stayFacing) {
     if (!player.alive) {
       log(`${player.name} is out and does nothing.`);
       return;
@@ -434,7 +436,13 @@
     const from = cellName(player.row, player.col);
     const target = resolveCommand(player, command);
     if (!target) {
-      log(`${player.name} stays on ${from}, facing ${player.facing}.`);
+      // Staying: the pawn may turn to face any direction.
+      if (stayFacing && stayFacing !== player.facing) {
+        player.facing = stayFacing;
+        log(`${player.name} stays on ${from} and turns to face ${stayFacing}.`);
+      } else {
+        log(`${player.name} stays on ${from}, facing ${player.facing}.`);
+      }
       return;
     }
     const v = VECTORS[target.facing];
@@ -848,13 +856,33 @@
       return;
     }
 
+    const me = players[current.id];
+    const staying = current.command === "stay";
     const actB = el("button", {
       type: "button",
       className: "primary",
-      textContent: `Act now: ${commandText(current.command)}`,
+      textContent: staying
+        ? `Act now: stay, facing ${ARROWS[me.facing]} ${me.facing}`
+        : `Act now: ${commandText(current.command)}`,
     });
     actB.dataset.act = "now";
-    actB.addEventListener("click", actNow);
+    actB.addEventListener("click", () => actNow());
+
+    // Acting on "stay", the pawn may also turn to face another way.
+    let turnRow = null;
+    if (staying) {
+      turnRow = el("div", { className: "choice-row" }, [
+        el("span", { className: "choice-label wide-label", textContent: "Or stay and face" }),
+      ]);
+      for (const f of FACINGS) {
+        if (f === me.facing) continue;
+        const b = el("button", { type: "button", className: "choice", textContent: ARROWS[f], title: `Stay and turn to face ${f}` });
+        b.dataset.face = f;
+        b.setAttribute("aria-label", `Act now: stay and turn to face ${f}`);
+        b.addEventListener("click", () => actNow(f));
+        turnRow.append(b);
+      }
+    }
     const waitB = el("button", { type: "button", textContent: "Wait", className: "secondary" });
     waitB.dataset.act = "wait";
     waitB.disabled = mustAct();
@@ -865,7 +893,13 @@
       rules,
       list,
       el("div", { className: "act-buttons" }, [actB, waitB]),
-      el("p", { className: "small", textContent: "Keys: Enter act now, W wait." }),
+      ...(turnRow ? [turnRow] : []),
+      el("p", {
+        className: "small",
+        textContent: staying
+          ? "Keys: Enter act now (keep facing), arrow keys stay and face that way, W wait."
+          : "Keys: Enter act now, W wait.",
+      }),
     );
   }
 
@@ -889,7 +923,11 @@
         if (e.key === "Enter" && e.target.tagName !== "BUTTON") botStep();
         return;
       }
-      if (e.key === "Enter" && e.target.tagName !== "BUTTON") actNow();
+      const arrowFacing = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" }[e.key];
+      if (arrowFacing && offered().command === "stay") {
+        e.preventDefault();
+        actNow(arrowFacing);
+      } else if (e.key === "Enter" && e.target.tagName !== "BUTTON") actNow();
       else if (e.key === "w" || e.key === "W") waitTurn();
       return;
     }

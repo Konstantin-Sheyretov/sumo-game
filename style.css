@@ -437,3 +437,7 @@ button#new-game {
   text-decoration: line-through;
   border-style: dashed;
 }
+
+.choice-label.wide-label {
+  width: auto;
+}

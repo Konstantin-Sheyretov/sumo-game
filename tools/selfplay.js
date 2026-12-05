@@ -81,6 +81,11 @@ function playGame(seats) {
       }
       q.done = true;
       Bot.perform(s, q.id, q.command);
+      if (q.command === "stay" && s.players[q.id].alive) {
+        const facings = ["up", "right", "down", "left"];
+        s.players[q.id].facing =
+          seats[q.id] === "b" ? Bot.stayFacing(s, q.id) : facings[Math.floor(Math.random() * 4)];
+      }
       if (s.queue.some((x) => !x.done)) s.actIndex = Bot.nextPending(s.queue, s.actIndex);
       const left = s.players.filter((p) => p.alive);
       if (left.length === 1) return left[0].id;

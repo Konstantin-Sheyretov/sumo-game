@@ -13,6 +13,7 @@
 // Two decisions:
 //   SumoBot.plan(state, id)      -> { command, priority }   (planning, hidden information)
 //   SumoBot.actOrWait(state, id) -> "act" | "wait"          (acting, everything revealed)
+//   SumoBot.stayFacing(state, id) -> facing                  (acting on "stay": which way to turn)
 //
 // Acting is solved exactly: every act/wait order is searched, and each player is assumed
 // to pick what is best for itself (max-n search). Planning tries every plan the bot has
@@ -40,6 +41,7 @@
     threat: 14, // per opponent that can push this pawn off next round
     attack: 3, // per opponent this pawn can push off next round
     edge: 2, // per board edge this pawn stands on
+    room: 1, // per move (forward / left / right) that stays on the board: favours facing inwards
     tokenCost: { 1: 1.2, 2: 0.6, 3: 0.2, 4: 0 }, // mild preference to save strong tokens
   };
   const SAMPLES = 40; // opponent plan samples per planning decision
@@ -230,6 +232,10 @@
       if (MOVES.some((m) => kills(s, o, m).includes(p.id))) v -= W.threat;
       if (MOVES.some((m) => kills(s, p, m).includes(o.id))) v += W.attack;
     }
+    for (const m of MOVES) {
+      const t = resolve(p, m);
+      if (inBounds(s, t.row, t.col)) v += W.room;
+    }
     const last = s.size - 1;
     if (p.row === 0 || p.row === last) v -= W.edge;
     if (p.col === 0 || p.col === last) v -= W.edge;
@@ -286,6 +292,8 @@
     const next = clone(s);
     next.queue[actIndex].done = true;
     perform(next, q.id, q.command);
+    // A pawn acting on "stay" may turn to face any way; assume it picks its best facing.
+    if (q.command === "stay" && next.players[q.id].alive) next.players[q.id].facing = bestStayFacing(next, q.id);
     const act = solve(next, nextPending(next.queue, actIndex), memo);
 
     let result = { values: act.values, choice: "act" };
@@ -295,6 +303,33 @@
     }
     memo.set(k, result);
     return result;
+  }
+
+  // The facing that scores best for a pawn that stays where it is (keeps its current
+  // facing unless another one is strictly better).
+  function bestStayFacing(s, id) {
+    const aliveCount = s.players.filter((p) => p.alive).length;
+    const current = s.players[id].facing;
+    const valueOf = (f) => {
+      const n = clone(s);
+      n.players[id].facing = f;
+      return score(n, n.players[id], aliveCount, false);
+    };
+    let best = current;
+    let bestValue = valueOf(current);
+    for (const f of FACINGS) {
+      if (f === current) continue;
+      const v = valueOf(f);
+      if (v > bestValue + 1e-9) {
+        best = f;
+        bestValue = v;
+      }
+    }
+    return best;
+  }
+
+  function stayFacing(state, id) {
+    return bestStayFacing(clone(state), id);
   }
 
   function actOrWait(state, id) {
@@ -386,7 +421,7 @@
     return top[Math.floor(rand() * top.length)].plan;
   }
 
-  const api = { plan, actOrWait, perform, buildQueue, clone, solve, legalPlans, scoreAll, nextPending, firstPending };
+  const api = { plan, actOrWait, perform, buildQueue, clone, solve, legalPlans, scoreAll, nextPending, firstPending, stayFacing };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SumoBot = api;
 })(typeof window !== "undefined" ? window : globalThis);
