@@ -862,23 +862,25 @@
       type: "button",
       className: "primary",
       textContent: staying
-        ? `Act now: stay, facing ${ARROWS[me.facing]} ${me.facing}`
+        ? `keep facing ${ARROWS[me.facing]} ${me.facing}`
         : `Act now: ${commandText(current.command)}`,
     });
     actB.dataset.act = "now";
     actB.addEventListener("click", () => actNow());
 
-    // Acting on "stay", the pawn may also turn to face another way.
+    // Acting on "stay", the pawn may also turn to face another way: the keep-facing
+    // button and the three turn buttons are the same size, in a 2×2 grid.
     let turnRow = null;
     if (staying) {
-      turnRow = el("div", { className: "choice-row" }, [
-        el("span", { className: "choice-label wide-label", textContent: "Or stay and face" }),
-      ]);
+      turnRow = el("div", { className: "stay-options" }, [actB]);
       for (const f of FACINGS) {
         if (f === me.facing) continue;
-        const b = el("button", { type: "button", className: "choice", textContent: ARROWS[f], title: `Stay and turn to face ${f}` });
+        const b = el("button", {
+          type: "button",
+          className: "secondary",
+          textContent: `turn to face ${ARROWS[f]} ${f}`,
+        });
         b.dataset.face = f;
-        b.setAttribute("aria-label", `Act now: stay and turn to face ${f}`);
         b.addEventListener("click", () => actNow(f));
         turnRow.append(b);
       }
@@ -892,8 +894,9 @@
     panelEl.append(
       rules,
       list,
-      el("div", { className: "act-buttons" }, [actB, waitB]),
-      ...(turnRow ? [turnRow] : []),
+      ...(turnRow
+        ? [el("p", { className: "handoff", textContent: "Act now: stay and…" }), turnRow, el("div", { className: "act-buttons" }, [waitB])]
+        : [el("div", { className: "act-buttons" }, [actB, waitB])]),
       el("p", {
         className: "small",
         textContent: staying
