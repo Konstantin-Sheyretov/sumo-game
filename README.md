@@ -54,6 +54,9 @@ earlier, that pawn wins.
 
 Click **New game** to choose, for each colour, whether a person or a bot plays it (the
 choice is remembered in the browser). Any mix works, including four bots to watch.
+When it's a bot's turn to act or wait, the game pauses on a **Let … make its move**
+button (or Enter); the bot chooses only when it's pressed. Bots plan instantly, since
+plans are hidden anyway.
 
 The bot (`bot.js`) works in two steps:
 

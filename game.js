@@ -41,12 +41,10 @@
   const resetBtn = document.getElementById("reset");
   const newGameBtn = document.getElementById("new-game");
 
-  const BOT_DELAY = 800; // ms a bot "thinks" before each act/wait choice, so people can follow
   const SEATS_KEY = "sumo-seats";
 
   // Who plays each colour: "human" or "bot". Chosen on the setup screen.
   let seats = loadSeats();
-  let botTimer = null;
 
   // phase: "setup" | "planning" | "handoff" | "acting" | "over"
   let players, track, round, phase, planners, planIndex, plans, draft, queue, actIndex, winner, endReason;
@@ -94,11 +92,6 @@
     return isBot(id) ? `${NAMES[id]} 🤖` : NAMES[id];
   }
 
-  function stopBots() {
-    clearTimeout(botTimer);
-    botTimer = null;
-  }
-
   function makePlayers() {
     players = START.map((s, i) => ({
       id: i,
@@ -114,7 +107,6 @@
 
   // The setup screen, where each colour is set to a person or a bot.
   function showSetup() {
-    stopBots();
     makePlayers();
     track = [];
     round = 1;
@@ -124,7 +116,6 @@
   }
 
   function reset() {
-    stopBots();
     makePlayers();
     track = shuffle(players.map((p) => p.id));
     // For their first cycle, each player loses the token matching their track position:
@@ -369,16 +360,12 @@
     }
   }
 
-  // Ask the bot whose turn it is to act or wait, after a short pause.
-  function scheduleBot() {
-    stopBots();
+  // When it's a bot's turn to act or wait, nothing happens until someone presses
+  // the bot's button; then the bot chooses and its choice is carried out.
+  function botStep() {
     if (phase !== "acting" || !isBot(offered().id)) return;
-    botTimer = setTimeout(() => {
-      botTimer = null;
-      if (phase !== "acting" || !isBot(offered().id)) return;
-      if (SumoBot.actOrWait(snapshot(), offered().id) === "wait" && !mustAct()) waitTurn();
-      else actNow();
-    }, BOT_DELAY);
+    if (SumoBot.actOrWait(snapshot(), offered().id) === "wait" && !mustAct()) waitTurn();
+    else actNow();
   }
 
   function waitTurn() {
@@ -557,7 +544,6 @@
     renderPanel();
     newGameBtn.hidden = phase === "setup";
     resetBtn.hidden = phase === "setup";
-    scheduleBot();
   }
 
   function roundInfo() {
@@ -576,7 +562,7 @@
       text = "Planning…";
     } else if (phase === "acting") {
       const q = offered();
-      if (isBot(q.id)) text = `${displayName(q.id)} is thinking…`;
+      if (isBot(q.id)) text = `${displayName(q.id)}'s turn to act or wait`;
       else text = mustAct() ? `${NAMES[q.id]} must act now` : `${NAMES[q.id]}: act now or wait?`;
       color = `var(--p${q.id + 1})`;
     } else {
@@ -715,7 +701,7 @@
     });
     start.addEventListener("click", reset);
     panelEl.append(
-      el("p", { className: "small", textContent: "Set each colour to a person or a bot. Bots plan instantly and choose act or wait on their own." }),
+      el("p", { className: "small", textContent: "Set each colour to a person or a bot. Bots plan instantly; when a bot is to act or wait, press its button to let it choose." }),
       rows,
       start,
     );
@@ -808,27 +794,50 @@
       );
     });
 
-    const botTurn = isBot(current.id);
+    const rules = el("p", {
+      className: "small",
+      textContent:
+        "Going round in priority order (ties: leftmost on the track), each player acts now or waits. If you wait, everyone else still to act chooses before you choose again. The player last in priority order among those still to act must act.",
+    });
+
+    // A bot's turn: one button lets the bot choose to act or wait.
+    if (isBot(current.id)) {
+      const botB = el("button", {
+        type: "button",
+        className: "primary",
+        textContent: `▶ Let ${displayName(current.id)} make its move`,
+      });
+      botB.dataset.act = "bot";
+      botB.addEventListener("click", botStep);
+      panelEl.append(
+        rules,
+        list,
+        el("div", { className: "act-buttons" }, [botB]),
+        el("p", {
+          className: "small",
+          textContent: mustAct()
+            ? "The bot is last still to act, so it will act. Key: Enter."
+            : "The bot will choose to act now or wait. Key: Enter.",
+        }),
+      );
+      return;
+    }
+
     const actB = el("button", {
       type: "button",
       className: "primary",
-      textContent: botTurn ? `${displayName(current.id)} is choosing…` : `Act now: ${commandText(current.command)}`,
+      textContent: `Act now: ${commandText(current.command)}`,
     });
-    actB.disabled = botTurn;
     actB.dataset.act = "now";
     actB.addEventListener("click", actNow);
     const waitB = el("button", { type: "button", textContent: "Wait", className: "secondary" });
     waitB.dataset.act = "wait";
-    waitB.disabled = botTurn || mustAct();
+    waitB.disabled = mustAct();
     if (waitB.disabled) waitB.title = "Last player still to act — must act now";
     waitB.addEventListener("click", waitTurn);
 
     panelEl.append(
-      el("p", {
-        className: "small",
-        textContent:
-          "Going round in priority order (ties: leftmost on the track), each player acts now or waits. If you wait, everyone else still to act chooses before you choose again. The player last in priority order among those still to act must act.",
-      }),
+      rules,
       list,
       el("div", { className: "act-buttons" }, [actB, waitB]),
       el("p", { className: "small", textContent: "Keys: Enter act now, W wait." }),
@@ -851,7 +860,10 @@
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (phase === "acting") {
-      if (isBot(offered().id)) return;
+      if (isBot(offered().id)) {
+        if (e.key === "Enter" && e.target.tagName !== "BUTTON") botStep();
+        return;
+      }
       if (e.key === "Enter" && e.target.tagName !== "BUTTON") actNow();
       else if (e.key === "w" || e.key === "W") waitTurn();
       return;
