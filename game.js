@@ -147,6 +147,44 @@
     return mode === "network" && s && s.type !== "bot" && s.owner !== "you" && (!s.owner || !s.online);
   }
 
+  // In network mode: may this device press Start / a bot's button, restart, or end the game?
+  // Spectators may not, unless no player is connected at all.
+  function mayVote() {
+    return mode !== "network" || Boolean(net && net.you.mayVote);
+  }
+
+  // Network mode: who has pressed for the action that is waiting (start, or a bot's move).
+  function pressesEl() {
+    const votes = net && net.votes;
+    if (!votes || votes.devices.length === 0) return el("span");
+    const list = el("ul", { className: "press-status" });
+    for (const d of votes.devices) {
+      const name = d.seats.map((id) => NAMES[id]).join(" & ");
+      list.append(
+        el("li", {
+          className: d.pressed ? "pressed" : "",
+          textContent: `${d.you ? `You (${name})` : name}: ${d.pressed ? "pressed ✓" : "waiting…"}`,
+        }),
+      );
+    }
+    const done = votes.devices.filter((d) => d.pressed).length;
+    return el("div", { className: "presses" }, [
+      el("p", { className: "small", textContent: `Every player presses before it happens (${done}/${votes.devices.length}):` }),
+      list,
+    ]);
+  }
+
+  // The button for an action every player has to press: press, or take your press back.
+  function pressButton(label, type) {
+    if (mode !== "network") return button(label, "primary", () => act({ type }), { act: type });
+    if (net.votes && net.votes.youPressed) {
+      return button("Take back my press", "secondary", () => act({ type: "unpress" }), { act: "unpress" });
+    }
+    const b = button(label, "primary", () => act({ type }), { act: type });
+    b.disabled = !mayVote();
+    return b;
+  }
+
   // ---------- actions ----------
 
   function act(action) {
@@ -239,8 +277,8 @@
     renderPanel(c);
     renderLog(c);
     const inGame = c.phase !== "setup";
-    resetBtn.hidden = !inGame;
-    newGameBtn.hidden = !inGame;
+    resetBtn.hidden = !inGame || !mayVote();
+    newGameBtn.hidden = !inGame || !mayVote();
     newGameBtn.textContent = mode === "network" ? "Back to lobby" : "New game";
   }
 
@@ -275,7 +313,7 @@
     let info = c.phase === "setup" ? "" : `Round ${v.round}/${v.maxRounds} · token cycle ${v.cycle}/${v.tokenCycles}`;
     if (mode === "network") {
       const you = [...c.mine].map((id) => NAMES[id]);
-      info += `${info ? " · " : ""}${you.length ? `You: ${you.join(", ")}` : "You are watching"}`;
+      info += `${info ? " · " : ""}${you.length ? `You: ${you.join(", ")}` : "You're watching (spectator)"}`;
     }
     roundEl.textContent = info;
   }
@@ -474,7 +512,7 @@
       if (s.type === "bot") {
         row.append(el("span", { className: "seat-status", textContent: "Bot 🤖" }));
         row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
-        row.append(button("Make open", "choice wide", () => act({ type: "setType", seat: id, value: "open" }), { seat: `${id}-open` }));
+        if (mayVote()) row.append(button("Make open", "choice wide", () => act({ type: "setType", seat: id, value: "open" }), { seat: `${id}-open` }));
       } else if (s.owner === "you") {
         row.append(el("span", { className: "seat-status you", textContent: "You ✓" }));
         row.append(button("Leave", "choice wide", () => act({ type: "release", seat: id }), { seat: `${id}-release` }));
@@ -484,14 +522,23 @@
       } else {
         row.append(el("span", { className: "seat-status", textContent: "Open" }));
         row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
-        row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
+        if (mayVote()) row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
       }
       rows.append(row);
     });
 
     const ready = net.lobby.seats.every((s) => s.type === "bot" || s.owner);
-    const start = button("Start game", "primary", () => act({ type: "start" }), { act: "start" });
-    start.disabled = !ready;
+    const start = pressButton("Start game", "start");
+    if (!ready) start.disabled = true;
+    const watching = net.you.spectator
+      ? el("p", {
+          className: "small",
+          textContent: "You're watching: you'll see the game but no one's hidden plans. Pick a colour above to play instead.",
+        })
+      : el("span");
+    const spectators = net.lobby.spectators
+      ? el("p", { className: "small", textContent: `Watching: ${net.lobby.spectators} device${net.lobby.spectators === 1 ? "" : "s"}.` })
+      : el("span");
 
     const join = el("div", { className: "join-info" }, [
       el("p", { className: "small", textContent: "Other devices on this Wi-Fi join by opening:" }),
@@ -505,7 +552,9 @@
       }),
       rows,
       start,
-      ready ? el("span") : el("p", { className: "small", textContent: "Waiting for every open colour to be picked…" }),
+      ready ? pressesEl() : el("p", { className: "small", textContent: "Waiting for every open colour to be picked…" }),
+      watching,
+      spectators,
       join,
     );
   }
@@ -642,19 +691,21 @@
         "Going round in priority order (ties: leftmost on the track), each player acts now or waits. If you wait, everyone else still to act chooses before you choose again. The player last in priority order among those still to act must act.",
     });
 
-    // A bot's turn: one button lets the bot choose to act or wait.
+    // A bot's turn: one button lets the bot choose to act or wait (in network mode, once
+    // every player has pressed it).
     if (isBotSeat(v, current.id)) {
-      panelEl.append(
-        rules,
-        list,
-        el("div", { className: "act-buttons" }, [
-          button(`▶ Let ${displayName(v, current.id)} make its move`, "primary", () => act({ type: "bot" }), { act: "bot" }),
-        ]),
+      const parts = [rules, list];
+      if (mayVote()) parts.push(el("div", { className: "act-buttons" }, [pressButton(`▶ Let ${displayName(v, current.id)} make its move`, "bot")]));
+      if (mode === "network") parts.push(pressesEl());
+      parts.push(
         el("p", {
           className: "small",
-          textContent: v.mustAct ? "The bot is last still to act, so it will act. Key: Enter." : "The bot will choose to act now or wait. Key: Enter.",
+          textContent: v.mustAct ? "The bot is last still to act, so it will act." : "The bot will choose to act now or wait.",
         }),
       );
+      const pressed = mode === "network" && net.votes && net.votes.youPressed;
+      if (mayVote() && !pressed) parts[parts.length - 1].textContent += " Key: Enter.";
+      panelEl.append(...parts);
       return;
     }
 
@@ -712,8 +763,12 @@
 
   function renderOverPanel(c) {
     const { v } = c;
+    panelEl.append(el("p", { className: "handoff", textContent: `${displayName(v, v.winner)} wins — ${v.endReason}.` }));
+    if (!mayVote()) {
+      panelEl.append(el("p", { className: "small", textContent: "The players can start another game." }));
+      return;
+    }
     panelEl.append(
-      el("p", { className: "handoff", textContent: `${displayName(v, v.winner)} wins — ${v.endReason}.` }),
       el("div", { className: "act-buttons" }, [
         button("Play again", "primary", () => act({ type: "restart" }), { act: "restart" }),
         button(mode === "network" ? "Back to lobby" : "Change players", "secondary", () => act({ type: "lobby" }), { act: "lobby" }),
@@ -729,7 +784,8 @@
     if (c.phase === "acting") {
       const id = c.v.offered;
       if (isBotSeat(c.v, id)) {
-        if (e.key === "Enter" && e.target.tagName !== "BUTTON") act({ type: "bot" });
+        const pressed = mode === "network" && net.votes && net.votes.youPressed;
+        if (e.key === "Enter" && e.target.tagName !== "BUTTON" && mayVote() && !pressed) act({ type: "bot" });
         return;
       }
       if (!c.mine.has(id)) return;

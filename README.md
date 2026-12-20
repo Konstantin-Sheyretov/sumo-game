@@ -103,11 +103,16 @@ another port: `PORT=9000 node server.js`.
 How it plays:
 
 - **Lobby:** each device taps **Play it** next to its colour. Any open colour can be
-  made a bot. **Start game** works once every colour has a player or a bot.
+  made a bot. Once every colour has a player or a bot, the game starts when **every
+  player's device** has pressed **Start game** (you can take a press back).
 - **Planning:** everyone plans at the same time on their own device; other players'
   plans stay hidden until all plans are locked in.
-- **Acting:** only the player whose turn it is gets the Act / Wait buttons. Anyone can
-  press a bot's **Let … make its move** button.
+- **Acting:** only the player whose turn it is gets the Act / Wait buttons. A bot moves
+  once every player's device has pressed its **Let … make its move** button.
+- **Spectators:** a device that doesn't pick a colour just watches. It sees only public
+  information (during planning: who has locked in, but not their plans or tokens) and
+  can't start, restart or move bots. It can pick an open colour to join as a player.
+- Devices that are offline aren't waited for, so one dead phone can't freeze the game.
 - **Dropped devices:** reloading the page keeps your colour. If a device drops out for
   good, another device can **Take over** its colour.
 - One device can play more than one colour.
