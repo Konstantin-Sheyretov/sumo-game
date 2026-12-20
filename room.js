@@ -1,0 +1,235 @@
+// Sumo game room: the lobby, the seats, every-player presses and spectators, around one game.
+//
+// Used by server.js (Wi-Fi play through a small Node.js server) and by the browser of a
+// player who hosts an online room (play through PeerJS). Devices are known by a random id;
+// a device that plays no colour is a spectator and only ever gets the public view.
+//
+//   const room = SumoRoom.create({ join: () => ({ note, code, urls }) });
+//   room.connect(id);                 // a device's connection opened
+//   const error = room.handle(id, { type: "claim", seat: 0 });
+//   send(room.messageFor(id));        // what that device may see
+//   room.disconnect(id);              // a device's connection closed
+(function (root) {
+  "use strict";
+
+  const Engine = typeof module !== "undefined" && module.exports ? require("./engine.js") : root.SumoEngine;
+
+  function validClient(id) {
+    return typeof id === "string" && /^[a-zA-Z0-9_-]{6,64}$/.test(id);
+  }
+
+  // options.join(): how other devices join, shown in the lobby: { note, code, urls }.
+  function create(options = {}) {
+    const join = options.join || (() => ({ note: "", code: null, urls: [] }));
+
+    // Each colour is "open" (for a person) or "bot"; `owner` is the device playing it.
+    const seats = Engine.NAMES.map(() => ({ type: "open", owner: null }));
+    let game = null; // null while in the lobby
+    const online = new Map(); // device id -> number of open connections
+
+    // Starting the game and letting a bot move need a press from every playing device.
+    // `votes` holds the devices that have pressed for the action now waiting ("start" in the
+    // lobby, "bot" on a bot's turn); it is cleared whenever the game or the seats change.
+    const votes = new Set();
+
+    function isOnline(id) {
+      return online.has(id);
+    }
+
+    function seatsOf(id) {
+      return seats.map((s, i) => (s.owner === id ? i : -1)).filter((i) => i >= 0);
+    }
+
+    // Devices that play at least one colour and are connected. Offline devices are not
+    // waited for, so a phone that drops out can't freeze the game (its colour can be taken over).
+    function playingDevices() {
+      return [...new Set(seats.map((s) => s.owner).filter((id) => id && isOnline(id)))];
+    }
+
+    function isPlayer(id) {
+      return seatsOf(id).length > 0;
+    }
+
+    // Spectators (devices with no colour) may only press when no player is connected at all,
+    // e.g. in a game of bots.
+    function mayVote(id) {
+      return isPlayer(id) || playingDevices().length === 0;
+    }
+
+    // The action that is waiting for presses right now, if any.
+    function voteKind() {
+      if (!game) return seats.every((s) => s.type === "bot" || s.owner) ? "start" : null;
+      return game.offeredId !== null && game.isBot(game.offeredId) ? "bot" : null;
+    }
+
+    // Once every playing device has pressed (or, with no player connected, anyone has), the
+    // waiting action happens. Also checked when a device disconnects.
+    function completeIfReady() {
+      const kind = voteKind();
+      if (!kind || votes.size === 0) return;
+      const needed = playingDevices();
+      if (needed.length && !needed.every((d) => votes.has(d))) return;
+      votes.clear();
+      if (kind === "start") {
+        startGame(seats.map((s) => (s.type === "bot" ? "bot" : "human")));
+      } else {
+        game.botStep();
+        autoAct();
+      }
+    }
+
+    function startGame(types) {
+      game = Engine.create(types);
+      game.start();
+      autoAct();
+    }
+
+    // When everyone has planned, the plans are revealed and acting starts.
+    function autoAct() {
+      if (game && game.phase === "planning" && game.allPlanned()) game.startActing();
+    }
+
+    function validSeat(seat) {
+      return Number.isInteger(seat) && seat >= 0 && seat < seats.length;
+    }
+
+    // ---------- connections ----------
+
+    function connect(id) {
+      online.set(id, (online.get(id) || 0) + 1);
+    }
+
+    function disconnect(id) {
+      const n = (online.get(id) || 0) - 1;
+      if (n > 0) online.set(id, n);
+      else online.delete(id);
+      completeIfReady();
+    }
+
+    // ---------- requests ----------
+
+    // Carries out one device's request. Returns an error message, or null if it worked.
+    function handle(id, a) {
+      if (!a || typeof a !== "object") return "Bad request.";
+      const owns = (seat) => validSeat(seat) && seats[seat].owner === id;
+      const before = voteKind();
+      const error = doAction(id, a, owns);
+      // Any change other than a press clears the presses, so everyone confirms what they see.
+      if (!error && a.type !== "start" && a.type !== "bot" && a.type !== "unpress") votes.clear();
+      if (voteKind() !== before) votes.clear();
+      return error;
+    }
+
+    function doAction(id, a, owns) {
+      switch (a.type) {
+        case "claim": {
+          if (!validSeat(a.seat)) return "No such colour.";
+          const s = seats[a.seat];
+          if (s.type === "bot") {
+            if (game) return "That colour is a bot in this game.";
+            s.type = "open";
+          }
+          if (s.owner && s.owner !== id && isOnline(s.owner)) return "Someone else is playing that colour.";
+          s.owner = id;
+          return null;
+        }
+        case "release":
+          if (!owns(a.seat)) return "That isn't your colour.";
+          seats[a.seat].owner = null;
+          return null;
+        case "setType": {
+          if (game) return "Colours can only be changed in the lobby.";
+          if (!validSeat(a.seat)) return "No such colour.";
+          if (!mayVote(id)) return "Only players can change the colours. Pick a colour to play.";
+          const s = seats[a.seat];
+          if (a.value === "bot") {
+            if (s.owner && s.owner !== id && isOnline(s.owner)) return "Someone is playing that colour.";
+            s.type = "bot";
+            s.owner = null;
+          } else {
+            s.type = "open";
+          }
+          return null;
+        }
+        case "start":
+          if (game) return "A game is already running.";
+          if (!seats.every((s) => s.type === "bot" || s.owner)) return "Every colour needs a player or a bot.";
+          if (!mayVote(id)) return "Only players can start the game. Pick a colour to play.";
+          votes.add(id);
+          completeIfReady();
+          return null;
+        case "unpress":
+          votes.delete(id);
+          return null;
+        case "plan":
+          if (!game) return "No game is running.";
+          if (!owns(a.seat)) return "That isn't your colour.";
+          if (!game.submitPlan(a.seat, a.plan)) return "That plan can't be used.";
+          autoAct();
+          return null;
+        case "act":
+          if (!game || game.phase !== "acting") return "It isn't time to act.";
+          if (!owns(game.offeredId)) return "It isn't your turn.";
+          if (!game.actNow(a.facing)) return "That can't be done.";
+          autoAct();
+          return null;
+        case "wait":
+          if (!game || game.phase !== "acting") return "It isn't time to act.";
+          if (!owns(game.offeredId)) return "It isn't your turn.";
+          if (!game.waitTurn()) return "You're last still to act, so you must act now.";
+          return null;
+        case "bot":
+          if (!game || game.offeredId === null || !game.isBot(game.offeredId)) return "It isn't a bot's turn.";
+          if (!mayVote(id)) return "Only players can move the bots.";
+          votes.add(id);
+          completeIfReady();
+          return null;
+        case "restart":
+          if (!game) return "No game is running.";
+          if (!mayVote(id)) return "Only players can restart the game.";
+          startGame(game.seats);
+          return null;
+        case "lobby":
+          if (!mayVote(id)) return "Only players can end the game.";
+          game = null;
+          return null;
+        default:
+          return "Unknown request.";
+      }
+    }
+
+    // ---------- what each device sees ----------
+
+    // Its colours, the lobby, the presses so far, and its view of the game. A spectator's
+    // view (no colours) shows only public information.
+    function messageFor(id) {
+      const kind = voteKind();
+      return {
+        you: { seats: seatsOf(id), spectator: !isPlayer(id), mayVote: mayVote(id) },
+        lobby: {
+          seats: seats.map((s) => ({
+            type: s.type,
+            owner: s.owner === null ? null : s.owner === id ? "you" : "other",
+            online: s.owner ? isOnline(s.owner) : false,
+          })),
+          spectators: [...online.keys()].filter((c) => !isPlayer(c)).length,
+          join: join(),
+        },
+        votes: kind
+          ? {
+              kind,
+              youPressed: votes.has(id),
+              devices: playingDevices().map((d) => ({ seats: seatsOf(d), you: d === id, pressed: votes.has(d) })),
+            }
+          : null,
+        game: game ? game.view(seatsOf(id)) : null,
+      };
+    }
+
+    return { connect, disconnect, handle, messageFor, clients: () => [...online.keys()] };
+  }
+
+  const api = { create, validClient };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.SumoRoom = api;
+})(typeof window !== "undefined" ? window : globalThis);

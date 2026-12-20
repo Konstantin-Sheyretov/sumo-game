@@ -43,6 +43,13 @@
   let net = null;
   let connected = false;
   let errorText = "";
+  // How this device talks to the room: { kind: "server" | "host" | "guest", send(action), leave() }.
+  let link = null;
+
+  // Local mode's setup screen: play on this device, host an online room, or join one.
+  let setupTab = "device";
+  let peerStatus = ""; // progress or problems while creating or joining an online room
+  let joinCode = "";
 
   // The plan being put together on this device.
   let draft = { seat: null, round: null, command: null, priority: null };
@@ -227,6 +234,11 @@
 
   function send(action) {
     errorText = "";
+    if (link) link.send(action);
+  }
+
+  // Requests to server.js go by POST; its updates arrive as Server-Sent Events.
+  function serverSend(action) {
     fetch("api/action", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -447,12 +459,18 @@
   function renderPanel(c) {
     panelEl.innerHTML = "";
     if (mode === "network" && (!connected || errorText)) {
-      panelEl.append(
-        el("p", {
-          className: "net-banner",
-          textContent: !connected ? "Connection to the game server lost — reconnecting…" : errorText,
-        }),
-      );
+      const banner = el("p", {
+        className: "net-banner",
+        textContent: !connected
+          ? link && link.kind === "guest"
+            ? "Lost the connection to the host — reconnecting… (if the host closed the room, leave it)"
+            : "Connection lost — reconnecting…"
+          : errorText,
+      });
+      if (!connected && link && link.kind === "guest") {
+        banner.append(" ", button("Leave room", "secondary small-btn", leaveRoom, { act: "leave-room" }));
+      }
+      panelEl.append(banner);
     }
     if (c.phase === "setup") {
       if (mode === "loading") panelEl.append(el("p", { className: "small", textContent: "Loading…" }));
@@ -470,8 +488,77 @@
     }
   }
 
-  // Local mode: each colour is a person or a bot.
+  // Local mode: play on this device, host an online room, or join one.
   function renderSetupPanel() {
+    const tabs = el("div", { className: "setup-tabs" });
+    for (const [tab, label] of [["device", "On this device"], ["host", "Host a room"], ["join", "Join a room"]]) {
+      const b = button(
+        label,
+        "choice wide" + (setupTab === tab ? " selected" : ""),
+        () => {
+          setupTab = tab;
+          peerStatus = "";
+          render();
+        },
+        { tab },
+      );
+      b.setAttribute("aria-pressed", String(setupTab === tab));
+      tabs.append(b);
+    }
+    panelEl.append(tabs);
+    if (setupTab === "host") return renderHostPanel();
+    if (setupTab === "join") return renderJoinPanel();
+    renderDevicePanel();
+  }
+
+  function renderHostPanel() {
+    const busy = Boolean(peerStatus) && !peerStatus.startsWith("Couldn't") && !peerStatus.startsWith("This browser");
+    const b = button("Create a room", "primary", hostRoom, { act: "host" });
+    b.disabled = busy;
+    panelEl.append(
+      el("p", {
+        className: "small",
+        textContent:
+          "Everyone plays on their own phone, over the internet or the same Wi-Fi. This device hosts: the game runs in this browser, and you get a room code for the others to join with. Keep this page open while you play.",
+      }),
+      b,
+      el("p", { className: "peer-status", textContent: peerStatus }),
+      el("p", {
+        className: "small",
+        textContent: "Rooms use the free PeerJS service to connect the devices; the game itself then goes directly between them.",
+      }),
+    );
+  }
+
+  function renderJoinPanel() {
+    const input = el("input", {
+      type: "text",
+      className: "code-input",
+      value: joinCode,
+      placeholder: "Room code",
+      maxLength: 5,
+      autocomplete: "off",
+      autocapitalize: "characters",
+      spellcheck: false,
+    });
+    input.setAttribute("aria-label", "Room code");
+    input.addEventListener("input", () => {
+      joinCode = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      input.value = joinCode;
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") joinRoom(joinCode);
+    });
+    const go = button("Join", "primary", () => joinRoom(joinCode), { act: "join" });
+    panelEl.append(
+      el("p", { className: "small", textContent: "Enter the room code shown on the host's screen." }),
+      el("div", { className: "act-buttons" }, [input, go]),
+      el("p", { className: "peer-status", textContent: peerStatus }),
+    );
+  }
+
+  // Local mode: each colour is a person or a bot.
+  function renderDevicePanel() {
     const rows = el("div", { className: "setup" });
     NAMES.forEach((name, id) => {
       const row = el("div", { className: "setup-row" }, [el("span", { className: `tag p${id + 1}`, textContent: name })]);
@@ -540,10 +627,24 @@
       ? el("p", { className: "small", textContent: `Watching: ${net.lobby.spectators} device${net.lobby.spectators === 1 ? "" : "s"}.` })
       : el("span");
 
+    const info = net.lobby.join || { urls: [] };
     const join = el("div", { className: "join-info" }, [
-      el("p", { className: "small", textContent: "Other devices on this Wi-Fi join by opening:" }),
-      ...net.lobby.urls.map((u) => el("p", { className: "join-url", textContent: u })),
+      el("p", { className: "small", textContent: info.note || "" }),
+      ...(info.code ? [el("p", { className: "room-code", textContent: info.code })] : []),
+      ...info.urls.map((u) => el("p", { className: "join-url", textContent: u })),
     ]);
+    if (link && (link.kind === "host" || link.kind === "guest")) {
+      join.append(
+        button(link.kind === "host" ? "Close room" : "Leave room", "secondary", leaveRoom, { act: "leave-room" }),
+        el("p", {
+          className: "small",
+          textContent:
+            link.kind === "host"
+              ? "The game runs in this browser: keep this page open (and the screen on) until you've finished playing."
+              : "",
+        }),
+      );
+    }
 
     panelEl.append(
       el("p", {
@@ -844,6 +945,7 @@
   function startNetwork() {
     mode = "network";
     clientId = loadClientId();
+    link = { kind: "server", send: serverSend, leave() {} };
     const events = new EventSource(`api/events?client=${encodeURIComponent(clientId)}`);
     events.onopen = () => {
       connected = true;
@@ -860,13 +962,306 @@
     };
   }
 
-  // Served by server.js? Then play across devices; otherwise play on this device.
+  // ---------- online rooms (PeerJS) ----------
+  //
+  // The host's browser runs the room (room.js, the same code as server.js). Guests connect
+  // to it through PeerJS: the PeerJS service only introduces the devices, then messages go
+  // directly between them. The host sends each device only what that device may see.
+
+  const PEER_PREFIX = "sumo-game-room-";
+  const CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I to mix up
+
+  let peerLib = null;
+  function loadPeerLib() {
+    if (window.Peer) return Promise.resolve();
+    if (!peerLib) {
+      peerLib = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "vendor/peerjs.min.js";
+        s.onload = () => resolve();
+        s.onerror = () => {
+          peerLib = null;
+          reject(new Error("load"));
+        };
+        document.head.append(s);
+      });
+    }
+    return peerLib;
+  }
+
+  // Normally the free PeerJS service. For testing or a self-hosted PeerServer, the page
+  // address can say otherwise: ?peerHost=…&peerPort=…&peerPath=…&peerSecure=0
+  function peerOptions() {
+    const q = new URLSearchParams(location.search);
+    const o = { debug: 0 };
+    if (q.get("peerHost")) o.host = q.get("peerHost");
+    if (q.get("peerPort")) o.port = Number(q.get("peerPort"));
+    if (q.get("peerPath")) o.path = q.get("peerPath");
+    if (q.get("peerSecure")) o.secure = q.get("peerSecure") !== "0";
+    return o;
+  }
+
+  function newRoomCode() {
+    const bytes = new Uint8Array(5);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => CODE_LETTERS[b % CODE_LETTERS.length]).join("");
+  }
+
+  // A link that opens this page and joins the room (keeping any PeerServer settings).
+  function roomLink(code) {
+    const q = new URLSearchParams(location.search);
+    q.delete("room");
+    q.set("room", code);
+    return `${location.origin}${location.pathname}?${q.toString()}`;
+  }
+
+  function peerErrorText(err) {
+    const type = err && err.type;
+    if (type === "browser-incompatible") return "This browser can't make direct connections (WebRTC).";
+    if (["network", "server-error", "socket-error", "socket-closed"].includes(type)) {
+      return "Couldn't reach the PeerJS service, which connects the devices. Check this device's internet connection.";
+    }
+    return `Couldn't connect (${type || "unknown problem"}).`;
+  }
+
+  function warnBeforeLeaving(e) {
+    e.preventDefault();
+    e.returnValue = "";
+  }
+
+  async function hostRoom() {
+    peerStatus = "Creating a room…";
+    render();
+    try {
+      await loadPeerLib();
+    } catch (e) {
+      peerStatus = "Couldn't load the connection library.";
+      render();
+      return;
+    }
+    clientId = loadClientId();
+    const attempt = () => {
+      const code = newRoomCode();
+      const peer = new Peer(PEER_PREFIX + code, peerOptions());
+      let opened = false;
+      peer.on("open", () => {
+        opened = true;
+        startHosting(peer, code);
+      });
+      peer.on("error", (err) => {
+        if (!opened) {
+          peer.destroy();
+          if (err.type === "unavailable-id") return attempt(); // code taken: pick another
+          peerStatus = peerErrorText(err);
+          render();
+          return;
+        }
+        if (["network", "server-error", "socket-error", "socket-closed"].includes(err.type)) {
+          errorText = "Lost contact with the PeerJS service: devices already here keep playing, but new ones can't join until it's back.";
+          render();
+        }
+      });
+      // Lost touch with the PeerJS service (not with the players): reconnect to it.
+      peer.on("disconnected", () => {
+        if (!peer.destroyed) setTimeout(() => !peer.destroyed && peer.reconnect(), 2000);
+      });
+    };
+    attempt();
+  }
+
+  function startHosting(peer, code) {
+    const conns = new Map(); // connection -> device id
+    const room = SumoRoom.create({
+      join: () => ({ note: "Others join with this room code, or by opening:", code, urls: [roomLink(code)] }),
+    });
+    room.connect(clientId);
+
+    const broadcast = () => {
+      for (const [conn, id] of conns) if (conn.open) conn.send({ type: "state", state: room.messageFor(id) });
+      net = room.messageFor(clientId);
+      render();
+    };
+
+    peer.on("connection", (conn) => {
+      conn.on("open", () => {
+        const id = conn.metadata && conn.metadata.client;
+        if (!SumoRoom.validClient(id) || id === clientId) return conn.close();
+        conns.set(conn, id);
+        room.connect(id);
+        broadcast();
+      });
+      conn.on("data", (a) => {
+        const id = conns.get(conn);
+        if (!id) return;
+        let error;
+        try {
+          error = room.handle(id, a);
+        } catch (e) {
+          console.error(e);
+          error = "Something went wrong in the room.";
+        }
+        if (error && conn.open) conn.send({ type: "error", error });
+        broadcast();
+      });
+      const gone = () => {
+        const id = conns.get(conn);
+        if (!id) return;
+        conns.delete(conn);
+        room.disconnect(id);
+        broadcast();
+      };
+      conn.on("close", gone);
+      conn.on("error", gone);
+    });
+
+    link = {
+      kind: "host",
+      send(a) {
+        const error = room.handle(clientId, a);
+        if (error) errorText = error;
+        broadcast();
+      },
+      leave() {
+        peer.destroy();
+      },
+    };
+    mode = "network";
+    connected = true;
+    peerStatus = "";
+    window.addEventListener("beforeunload", warnBeforeLeaving);
+    broadcast();
+  }
+
+  async function joinRoom(raw) {
+    const code = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    joinCode = code;
+    setupTab = "join";
+    if (!/^[A-Z0-9]{5}$/.test(code)) {
+      peerStatus = "Room codes are 5 letters and digits.";
+      render();
+      return;
+    }
+    peerStatus = `Joining room ${code}… (this can take a few seconds)`;
+    render();
+    try {
+      await loadPeerLib();
+    } catch (e) {
+      peerStatus = "Couldn't load the connection library.";
+      render();
+      return;
+    }
+    clientId = loadClientId();
+    const peer = new Peer(undefined, peerOptions());
+    let conn = null;
+    let joined = false;
+    let leaving = false;
+    let retryTimer = null;
+
+    const giveUp = (text) => {
+      leaving = true;
+      peer.destroy();
+      link = null;
+      peerStatus = text;
+      render();
+    };
+    const retry = () => {
+      if (leaving || retryTimer) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        connect();
+      }, 2000);
+    };
+    const connect = () => {
+      if (leaving || peer.destroyed) return;
+      conn = peer.connect(PEER_PREFIX + code, { metadata: { client: clientId }, reliable: true, serialization: "json" });
+      conn.on("open", () => {
+        joined = true;
+        connected = true;
+        errorText = "";
+        render();
+      });
+      conn.on("data", (m) => {
+        if (m && m.type === "state") {
+          net = m.state;
+          mode = "network";
+          connected = true;
+          peerStatus = "";
+        } else if (m && m.type === "error") {
+          errorText = m.error;
+        }
+        render();
+      });
+      conn.on("close", () => {
+        connected = false;
+        render();
+        retry();
+      });
+    };
+
+    peer.on("open", connect);
+    peer.on("error", (err) => {
+      if (err.type === "peer-unavailable") {
+        if (!joined) return giveUp(`No room found with code ${code}. Check the code, and that the host still has the game open.`);
+        connected = false;
+        render();
+        return retry();
+      }
+      if (!joined) return giveUp(peerErrorText(err));
+      connected = false;
+      render();
+    });
+    peer.on("disconnected", () => {
+      if (!leaving && !peer.destroyed) setTimeout(() => !peer.destroyed && peer.reconnect(), 2000);
+    });
+
+    link = {
+      kind: "guest",
+      send(a) {
+        if (conn && conn.open) conn.send(a);
+        else {
+          errorText = "Not connected to the room right now.";
+          render();
+        }
+      },
+      leave() {
+        leaving = true;
+        clearTimeout(retryTimer);
+        peer.destroy();
+      },
+    };
+  }
+
+  function leaveRoom() {
+    if (!link) return;
+    if (link.kind === "host" && !confirm("Close the room? The game ends for everyone.")) return;
+    link.leave();
+    window.removeEventListener("beforeunload", warnBeforeLeaving);
+    link = null;
+    net = null;
+    mode = "local";
+    connected = false;
+    errorText = "";
+    peerStatus = "";
+    const q = new URLSearchParams(location.search);
+    if (q.has("room")) {
+      q.delete("room");
+      history.replaceState(null, "", `${location.pathname}${q.toString() ? `?${q}` : ""}`);
+    }
+    render();
+  }
+
+  // Served by server.js? Then play across devices on this Wi-Fi. Otherwise play on this
+  // device, or host or join an online room (a ?room=CODE link joins straight away).
   fetch("api/info", { cache: "no-store" })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)
     .then((info) => {
       if (info && info.sumoServer) startNetwork();
-      else mode = "local";
+      else {
+        mode = "local";
+        const room = new URLSearchParams(location.search).get("room");
+        if (room) joinRoom(room);
+      }
       render();
     });
   render();

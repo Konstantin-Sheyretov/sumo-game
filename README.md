@@ -86,10 +86,31 @@ buttons or keys **1–4**, then **Lock in plan** (or press Enter).
 
 To play locally, open `index.html` in a browser; there's no build step.
 
-## Playing on several devices (same Wi-Fi)
+## Playing on several devices
 
-On GitHub Pages, everyone shares one device and passes it round to plan. To give each
-player their own phone, run the small game server on one device on the network:
+There are two ways to give each player their own phone. Both play the same way (see
+"How it plays" below).
+
+### Online room (nothing to install)
+
+On the game's page, choose **Host a room** and **Create a room**. You get a 5-letter
+room code and a link; the others choose **Join a room** and enter the code, or just open
+the link. Devices can be on the same Wi-Fi or anywhere on the internet.
+
+- The game runs in the host's browser, so the host must keep the page open (and the
+  screen on) until the game is over. Closing it ends the game for everyone.
+- The free [PeerJS](https://peerjs.com) service introduces the devices to each other;
+  after that, the game goes directly between them (or through PeerJS's free relay on
+  networks that block direct connections). All devices need internet access.
+- The host's browser holds everyone's plans, so a host who knows their way around the
+  browser's developer tools could peek. Fine between friends.
+- PeerJS 1.5.5 is included in `vendor/` (MIT licence). To use your own PeerServer
+  instead of the free one, add `?peerHost=…&peerPort=…&peerPath=…&peerSecure=0` to the
+  page address.
+
+### Wi-Fi server (no internet needed)
+
+Run the small game server on one device on the network:
 
 ```bash
 node server.js
@@ -100,7 +121,7 @@ prints an address such as `http://192.168.1.23:8080/`. Open that address in the 
 on every device, including the one running the server if someone plays on it. To use
 another port: `PORT=9000 node server.js`.
 
-How it plays:
+### How it plays
 
 - **Lobby:** each device taps **Play it** next to its colour. Any open colour can be
   made a bot. Once every colour has a player or a bot, the game starts when **every
@@ -117,9 +138,10 @@ How it plays:
   good, another device can **Take over** its colour.
 - One device can play more than one colour.
 
-The game lives on the server, so stopping it (Ctrl+C) ends the game.
+With the Wi-Fi server, the game lives on the server, so stopping it (Ctrl+C) ends the
+game.
 
-### Running the server on an Android phone
+#### Running the server on an Android phone
 
 1. Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) or its
    GitHub releases (the Play Store version is outdated).
@@ -145,8 +167,9 @@ iPhones can join a game in the browser like any other device, but can't run the 
 ## Hosting on GitHub Pages
 
 The game is plain files with no build step: `engine.js` holds the rules and game state,
-`game.js` draws the page, `bot.js` is the computer player and `server.js` is the
-optional multi-device server.
+`game.js` draws the page, `bot.js` is the computer player, `room.js` runs a
+multi-device room (lobby, presses, spectators), and `server.js` is the optional Wi-Fi
+server.
 
 The site is served by GitHub Pages straight from the `main` branch (Settings → Pages →
 Deploy from a branch), at https://konstantin-sheyretov.github.io/sumo-game/.

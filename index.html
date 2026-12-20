@@ -50,9 +50,9 @@
       <p><strong>Bots:</strong> on the setup screen (<em>New game</em>), any colour can be played
         by a bot. Bots plan without seeing anyone's hidden plan. When it is a bot's turn to act or
         wait, press <em>Let … make its move</em> (or Enter) and the bot makes its choice.</p>
-      <p><strong>Several devices:</strong> to give each player their own phone on the same Wi-Fi,
-        run the small game server (<code>node server.js</code>, see the README) on one device and
-        open the address it shows on every device. Starting the game and moving a bot then wait for
+      <p><strong>Several devices:</strong> to give each player their own phone, one player picks
+        <em>Host a room</em> and shares the room code; the others pick <em>Join a room</em>. (Or,
+        on a Wi-Fi network with no internet, run the small game server: see the README.) Starting the game and moving a bot then wait for
         every player's device to press. A device without a colour is a spectator and sees no
         hidden plans.</p>
       <p>The game ends after everyone has used up their priority tokens 5 times (19 rounds). The
@@ -67,6 +67,7 @@
   </main>
   <script src="bot.js"></script>
   <script src="engine.js"></script>
+  <script src="room.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
