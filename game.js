@@ -662,10 +662,14 @@
     const rows = el("div", { className: "setup" });
     net.lobby.seats.forEach((s, id) => {
       const row = el("div", { className: "setup-row" }, [tagEl(id, NAMES[id], s.type === "bot" ? null : s.avatar)]);
+      // Only the host decides which colours are bots.
+      const isHost = net.you.host;
       if (s.type === "bot") {
         row.append(el("span", { className: "seat-status", textContent: "Bot 🤖" }));
-        row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
-        if (mayVote()) row.append(button("Make open", "choice wide", () => act({ type: "setType", seat: id, value: "open" }), { seat: `${id}-open` }));
+        if (isHost) {
+          row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
+          row.append(button("Make open", "choice wide", () => act({ type: "setType", seat: id, value: "open" }), { seat: `${id}-open` }));
+        }
       } else if (s.owner === "you") {
         row.append(el("span", { className: "seat-status you", textContent: "You ✓" }));
         row.append(button("Leave", "choice wide", () => act({ type: "release", seat: id }), { seat: `${id}-release` }));
@@ -675,7 +679,7 @@
       } else {
         row.append(el("span", { className: "seat-status", textContent: "Open" }));
         row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
-        if (mayVote()) row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
+        if (isHost) row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
       }
       rows.append(row);
       // People pick their own avatar; a colour nobody has taken yet can be set by any player.
@@ -699,6 +703,13 @@
           textContent: "You're watching: you'll see the game but no one's hidden plans. Pick a colour above to play instead.",
         })
       : el("span");
+    const hostSeats = net.host.seats.map((i) => NAMES[i]).join(" & ");
+    const hostNote = el("p", {
+      className: "small host-note",
+      textContent: net.you.host
+        ? "You're the host: you decide which colours are bots."
+        : `The host${hostSeats ? ` (${hostSeats})` : ""} decides which colours are bots.`,
+    });
     const spectators = net.lobby.spectators
       ? el("p", { className: "small", textContent: `Watching: ${net.lobby.spectators} device${net.lobby.spectators === 1 ? "" : "s"}.` })
       : el("span");
@@ -728,6 +739,7 @@
         textContent:
           "Pick the colour you'll play on this device, and your avatar. Every colour needs a player or a bot before the game can start. The starting corners and the referee are drawn at random.",
       }),
+      hostNote,
       rows,
       start,
       ready ? pressesEl() : el("p", { className: "small", textContent: "Waiting for every open colour to be picked…" }),
@@ -1147,6 +1159,7 @@
     const conns = new Map(); // connection -> device id
     const room = SumoRoom.create({
       join: () => ({ note: "Others join with this room code, or by opening:", code, urls: [roomLink(code)] }),
+      host: clientId,
     });
     room.connect(clientId);
 

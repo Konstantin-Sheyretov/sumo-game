@@ -127,8 +127,10 @@ another port: `PORT=9000 node server.js`.
 
 ### How it plays
 
-- **Lobby:** each device taps **Play it** next to its colour. Any open colour can be
-  made a bot. Once every colour has a player or a bot, the game starts when **every
+- **Lobby:** each device taps **Play it** next to its colour. Only the **host** decides
+  which colours are bots: in an online room that's the device that created it; with the
+  Wi-Fi server it's the first device to open the game (if it goes offline, the device
+  connected longest takes over). The lobby shows who the host is. Once every colour has a player or a bot, the game starts when **every
   player's device** has pressed **Start game** (you can take a press back).
 - **Planning:** everyone plans at the same time on their own device; other players'
   plans stay hidden until all plans are locked in.

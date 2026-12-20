@@ -4,7 +4,7 @@
 // player who hosts an online room (play through PeerJS). Devices are known by a random id;
 // a device that plays no colour is a spectator and only ever gets the public view.
 //
-//   const room = SumoRoom.create({ join: () => ({ note, code, urls }) });
+//   const room = SumoRoom.create({ join: () => ({ note, code, urls }), host: id });
 //   room.connect(id);                 // a device's connection opened
 //   const error = room.handle(id, { type: "claim", seat: 0 });
 //   send(room.messageFor(id));        // what that device may see
@@ -19,8 +19,14 @@
   }
 
   // options.join(): how other devices join, shown in the lobby: { note, code, urls }.
+  // options.host: the device that hosts the room (an online room's creator). Without it
+  // (the Wi-Fi server), the first device to connect is the host; if the host goes offline,
+  // the device connected longest takes over, so the lobby never gets stuck.
   function create(options = {}) {
     const join = options.join || (() => ({ note: "", code: null, urls: [] }));
+    const fixedHost = options.host || null;
+    let host = fixedHost;
+    const firstSeen = []; // devices in the order they first connected
 
     // Each colour is "open" (for a person) or "bot"; `owner` is the device playing it, and
     // `avatar` the face its player picked (bots get a robot at random when the game starts).
@@ -114,13 +120,21 @@
 
     function connect(id) {
       online.set(id, (online.get(id) || 0) + 1);
+      if (!firstSeen.includes(id)) firstSeen.push(id);
+      if (!host || (!fixedHost && !isOnline(host))) host = id;
     }
 
     function disconnect(id) {
       const n = (online.get(id) || 0) - 1;
       if (n > 0) online.set(id, n);
       else online.delete(id);
+      if (!fixedHost && host === id && !isOnline(id)) host = firstSeen.find((d) => isOnline(d)) || null;
       completeIfReady();
+    }
+
+    // Only the host decides which colours are bots.
+    function isHost(id) {
+      return id === host;
     }
 
     // ---------- requests ----------
@@ -144,6 +158,7 @@
           const s = seats[a.seat];
           if (s.type === "bot") {
             if (game) return "That colour is a bot in this game.";
+            if (!isHost(id)) return "Only the host decides which colours are bots.";
             if (s.owner && s.owner !== id && isOnline(s.owner)) return "Someone else is playing that colour.";
             s.type = "open";
             freeAvatar(a.seat);
@@ -159,7 +174,7 @@
         case "setType": {
           if (game) return "Colours can only be changed in the lobby.";
           if (!validSeat(a.seat)) return "No such colour.";
-          if (!mayVote(id)) return "Only players can change the colours. Pick a colour to play.";
+          if (!isHost(id)) return "Only the host decides which colours are bots.";
           const s = seats[a.seat];
           if (a.value === "bot") {
             if (s.owner && s.owner !== id && isOnline(s.owner)) return "Someone is playing that colour.";
@@ -236,7 +251,8 @@
     function messageFor(id) {
       const kind = voteKind();
       return {
-        you: { seats: seatsOf(id), spectator: !isPlayer(id), mayVote: mayVote(id) },
+        you: { seats: seatsOf(id), spectator: !isPlayer(id), mayVote: mayVote(id), host: isHost(id) },
+        host: { seats: host ? seatsOf(host) : [], online: Boolean(host && isOnline(host)) },
         lobby: {
           seats: seats.map((s) => ({
             type: s.type,
