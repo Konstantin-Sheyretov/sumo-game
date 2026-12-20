@@ -33,7 +33,7 @@
   // Avatars (drawn by avatars.js): people pick one of the player avatars, bots get a
   // robot at random, and each game has one of the referees at random.
   const PLAYER_AVATARS = 8;
-  const BOT_AVATARS = 3;
+  const BOT_AVATARS = 4;
   const REFEREE_AVATARS = 3;
 
   function validPlayerAvatar(id) {
@@ -145,7 +145,7 @@
         lostToken: null,
         ...START[corners[i]],
       }));
-      // Bots get different robots at random (with more bots than robots, robots repeat);
+      // Bots get different robots at random (there is one robot per colour, so they never repeat);
       // the referee is drawn at random too.
       const robots = shuffle(Array.from({ length: BOT_AVATARS }, (_, i) => `b${i}`));
       let nextRobot = 0;

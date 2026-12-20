@@ -1,7 +1,7 @@
 // Avatars: goofy faces drawn as small inline SVG pictures (no image files).
 //
 // - PLAYERS: 8 faces people pick from before the game (female and male options).
-// - BOTS:    3 robots, only for bot players; each bot gets one at random.
+// - BOTS:    4 robots (one female), only for bot players; each bot gets a different one at random.
 // - REFEREES: 3 referees; each game uses one at random.
 //
 // Each picture is drawn in a 100×100 box. The page puts player and bot faces inside the
@@ -206,6 +206,23 @@
         `<rect x="32" y="60" width="36" height="16" rx="8" fill="#3a3a3a" ${OUT}/>` +
         `<path d="M38 64 V72 M44 64 V72 M50 64 V72 M56 64 V72 M62 64 V72" stroke="#888" stroke-width="2"/>` +
         `<rect x="44" y="72" width="7" height="8" rx="1" fill="#fff" ${THIN}/>`,
+    },
+    {
+      name: "Gizma",
+      female: true,
+      svg:
+        `<path d="M50 22 V12" ${OUT}/>` +
+        `<path d="M50 13 C44 8 41 2 46 0 C48 -1 50 1 50 3 C50 1 52 -1 54 0 C59 2 56 8 50 13Z" fill="#ff4f8b" ${THIN}/>` +
+        `<rect x="15" y="22" width="70" height="64" rx="20" fill="#c9a7f5" ${OUT}/>` +
+        `<path d="M64 24 L76 14 L78 28 Z M88 20 L76 14 L82 30 Z" fill="#ff4fa3" ${OUT}/><circle cx="77" cy="21" r="3.5" fill="#ff8fc7" ${THIN}/>` +
+        `<rect x="8" y="44" width="8" height="16" rx="3" fill="#a983e0" ${OUT}/><rect x="84" y="44" width="8" height="16" rx="3" fill="#a983e0" ${OUT}/>` +
+        `<circle cx="12" cy="66" r="3.5" fill="#ffd23f" ${THIN}/><circle cx="88" cy="66" r="3.5" fill="#ffd23f" ${THIN}/>` +
+        `<circle cx="36" cy="48" r="10" fill="#e9fbff" ${OUT}/><circle cx="64" cy="48" r="10" fill="#e9fbff" ${OUT}/>` +
+        `<circle cx="38" cy="50" r="4.5" fill="${INK}"/><circle cx="62" cy="50" r="4.5" fill="${INK}"/><circle cx="39.5" cy="48.5" r="1.5" fill="#fff"/><circle cx="63.5" cy="48.5" r="1.5" fill="#fff"/>` +
+        `<path d="M27 40 l-4 -4 M31 37 l-2 -5 M36 36 v-5 M64 36 v-5 M69 37 l2 -5 M73 40 l4 -4" fill="none" ${THIN}/>` +
+        `<circle cx="26" cy="64" r="5" fill="#ff7ab0" opacity="0.75"/><circle cx="74" cy="64" r="5" fill="#ff7ab0" opacity="0.75"/>` +
+        `<path d="M36 70 Q43 63 50 67 Q57 63 64 70 Q50 82 36 70Z" fill="#e0245e" ${OUT}/>` +
+        `<path d="M42 70 H58 M44 73.5 H56" stroke="#ff9cc0" stroke-width="1.8" stroke-linecap="round"/>`,
     },
   ];
 
