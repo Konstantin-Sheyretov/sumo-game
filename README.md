@@ -139,6 +139,9 @@ another port: `PORT=9000 node server.js`.
 - **Spectators:** a device that doesn't pick a colour just watches. It sees only public
   information (during planning: who has locked in, but not their plans or tokens) and
   can't start, restart or move bots. It can pick an open colour to join as a player.
+- **The announcer:** spectators (and anyone watching a game of only bots on one device)
+  get bombastic live commentary on the action. Players don't see it. It's made from the
+  public game history only, so it gives nothing away.
 - Devices that are offline aren't waited for, so one dead phone can't freeze the game.
 - **Dropped devices:** reloading the page keeps your colour. If a device drops out for
   good, another device can **Take over** its colour.

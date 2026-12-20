@@ -98,8 +98,10 @@
     let publicTokens, publicCycles;
     const logs = [];
 
-    function log(text, cls) {
-      logs.push({ text, cls: cls || "" });
+    // Each history line can carry `ev`, a small description of what happened (who pushed
+    // whom, who fell off…), which the page's announcer turns into commentary.
+    function log(text, cls, ev) {
+      logs.push(ev ? { text, cls: cls || "", ev } : { text, cls: cls || "" });
     }
 
     function shuffle(arr) {
@@ -169,8 +171,8 @@
       logs.length = 0;
       const bots = players.filter((p) => isBot(p.id)).map((p) => p.name);
       if (bots.length) log(`Bots: ${bots.join(", ")}`);
-      log(`Starting corners: ${players.map((p) => `${p.name} ${cellName(p.row, p.col)}`).join(", ")}`);
-      log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`);
+      log(`Starting corners: ${players.map((p) => `${p.name} ${cellName(p.row, p.col)}`).join(", ")}`, "", { type: "start" });
+      log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`, "", { type: "track-start", id: track[0] });
       log(`First cycle without: ${track.map((id) => `${NAMES[id]} token ${players[id].lostToken}`).join(", ")}`, "plan");
       startPlanning();
     }
@@ -184,7 +186,7 @@
       queue = null;
       publicTokens = players.map((p) => p.tokens.slice());
       publicCycles = players.map((p) => p.cycles);
-      log(`— Round ${round}/${MAX_ROUNDS}: planning —`, "round");
+      log(`— Round ${round}/${MAX_ROUNDS}: planning —`, "round", { type: "planning", round, last: round === MAX_ROUNDS });
       for (const p of alivePlayers()) {
         if (isBot(p.id)) commitPlan(p, Bot.plan(snapshot(), p.id));
       }
@@ -233,14 +235,14 @@
           return { id: p.id, ...plans[p.id], dir: target ? target.facing : null, done: false, waiting: false, outcome: "" };
         })
         .sort((a, b) => a.priority - b.priority || track.indexOf(a.id) - track.indexOf(b.id));
-      log(`— Round ${round}/${MAX_ROUNDS}: acting —`, "round");
+      log(`— Round ${round}/${MAX_ROUNDS}: acting —`, "round", { type: "acting", round });
       queue.forEach((q) => log(`${NAMES[q.id]} planned: priority ${q.priority}, ${commandText(q.command)}`, "plan"));
       // In the first round, the player last in priority order does not get to act.
       if (round === 1) {
         const last = queue[queue.length - 1];
         last.done = true;
         last.outcome = "skipped (last in round 1)";
-        log(`${NAMES[last.id]} is last in priority order in round 1 and does not move.`);
+        log(`${NAMES[last.id]} is last in priority order in round 1 and does not move.`, "", { type: "skip", id: last.id });
       }
       // actIndex points into `queue` at the player currently being asked.
       actIndex = queue.findIndex((q) => !q.done);
@@ -279,7 +281,7 @@
       if (phase !== "acting" || mustAct()) return false;
       const q = offered();
       q.waiting = true;
-      log(`${NAMES[q.id]} waits.`);
+      log(`${NAMES[q.id]} waits.`, "", { type: "wait", id: q.id });
       advance();
       offered().waiting = false;
       return true;
@@ -333,7 +335,7 @@
       if (q && q.dir && q.dir === opposite(pushDir)) {
         q.done = true;
         q.outcome = "cancelled";
-        log(`${pawn.name} was pushed ${pushDir}, against its planned move — its move is cancelled.`);
+        log(`${pawn.name} was pushed ${pushDir}, against its planned move — its move is cancelled.`, "", { type: "cancel", id: pawn.id });
       }
     }
 
@@ -341,7 +343,7 @@
       winner = player;
       endReason = reason;
       phase = "over";
-      log(`${winner.name} wins — ${reason}!`, "win");
+      log(`${winner.name} wins — ${reason}!`, "win", { type: "win", id: winner.id, last: reason === "last pawn standing" });
     }
 
     function performCommand(player, command, stayFacing) {
@@ -355,9 +357,9 @@
         // Staying: the pawn may turn to face any direction.
         if (stayFacing && stayFacing !== player.facing) {
           player.facing = stayFacing;
-          log(`${player.name} stays on ${from} and turns to face ${stayFacing}.`);
+          log(`${player.name} stays on ${from} and turns to face ${stayFacing}.`, "", { type: "stay", id: player.id, turn: stayFacing });
         } else {
-          log(`${player.name} stays on ${from}, facing ${player.facing}.`);
+          log(`${player.name} stays on ${from}, facing ${player.facing}.`, "", { type: "stay", id: player.id, turn: null });
         }
         return;
       }
@@ -368,7 +370,7 @@
       // Walking off the board is allowed, and knocks the pawn out.
       if (!inBounds(target.row, target.col)) {
         player.alive = false;
-        log(`${player.name} ${turnedText}walks off the board from ${from} and is out!`, "out");
+        log(`${player.name} ${turnedText}walks off the board from ${from} and is out!`, "out", { type: "walkoff", id: player.id });
         finishAction();
         return;
       }
@@ -400,7 +402,8 @@
       let text = `${player.name} ${turnedText}${from} → ${cellName(target.row, target.col)}`;
       const pushedNames = chain.filter((q) => q === referee || q.alive).map((q) => q.name);
       if (pushedNames.length) text += `, pushing ${pushedNames.join(" and ")}`;
-      log(text);
+      const pushedIds = chain.filter((q) => q === referee || q.alive).map((q) => (q === referee ? "ref" : q.id));
+      log(text, "", { type: "move", id: player.id, to: cellName(target.row, target.col), pushed: pushedIds });
 
       // Each piece in the line that directly pushes the next one is responsible for that push.
       const line = [player, ...chain];
@@ -408,18 +411,18 @@
         const pusher = line[i];
         const pushed = line[i + 1];
         if (pusher === referee) {
-          if (!pushed.alive) log(`${pushed.name} was pushed off the board by the Referee and is out!`, "out");
+          if (!pushed.alive) log(`${pushed.name} was pushed off the board by the Referee and is out!`, "out", { type: "pushoff", id: pushed.id, by: "ref" });
           continue;
         }
         if (pushed === referee) {
           if (referee.state === "gone") {
             pusher.alive = false;
-            log(`${pusher.name} pushed the Referee off the board and is out! The Referee leaves the game.`, "out");
+            log(`${pusher.name} pushed the Referee off the board and is out! The Referee leaves the game.`, "out", { type: "refoff", id: pusher.id });
           } else {
             moveOnTrack(pusher, +1, "pushed the Referee");
           }
         } else {
-          if (!pushed.alive) log(`${pushed.name} was pushed off the board by ${pusher.name} and is out!`, "out");
+          if (!pushed.alive) log(`${pushed.name} was pushed off the board by ${pusher.name} and is out!`, "out", { type: "pushoff", id: pushed.id, by: pusher.id });
           moveOnTrack(pusher, -1, `pushed ${pushed.name}`);
         }
       }
@@ -431,7 +434,7 @@
         referee.row = SIZE - 1 - player.row;
         referee.col = SIZE - 1 - player.col;
         referee.state = "square";
-        log(`${player.name} enters the centre; the Referee moves to ${cellName(referee.row, referee.col)}.`);
+        log(`${player.name} enters the centre; the Referee moves to ${cellName(referee.row, referee.col)}.`, "", { type: "center", id: player.id });
       }
 
       finishAction();
@@ -456,7 +459,7 @@
       const j = i + step;
       if (i < 0 || j < 0 || j >= track.length) return;
       [track[i], track[j]] = [track[j], track[i]];
-      log(`${player.name} ${why} and moves ${step < 0 ? "left" : "right"} on the track.`);
+      log(`${player.name} ${why} and moves ${step < 0 ? "left" : "right"} on the track.`, "", { type: "track", id: player.id, step, ref: why === "pushed the Referee" });
     }
 
     // ---------- views ----------

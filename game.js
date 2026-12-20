@@ -24,6 +24,7 @@
   const trackEl = document.getElementById("track");
   const panelEl = document.getElementById("panel");
   const logEl = document.getElementById("log");
+  const announcerEl = document.getElementById("announcer");
   const resetBtn = document.getElementById("reset");
   const newGameBtn = document.getElementById("new-game");
 
@@ -343,6 +344,7 @@
     renderBoard(c);
     renderPanel(c);
     renderLog(c);
+    renderAnnouncer(c);
     const inGame = c.phase !== "setup";
     resetBtn.hidden = !inGame || !mayVote();
     newGameBtn.hidden = !inGame || !mayVote();
@@ -499,6 +501,171 @@
     ]);
     pawn.style.setProperty("--rot", `${deg}deg`);
     return pawn;
+  }
+
+  // ---------- the announcer (for observers only) ----------
+  //
+  // Spectators, and anyone watching a game of bots on this device, get bombastic
+  // commentary on what happens. It is made from the public history only, so it shows
+  // nothing that observers couldn't already see.
+
+  const SHOUTS = {
+    start: [
+      "Ladies and gentlemen, robots and referees… WELCOME TO THE RING! Tonight's referee: {ref}!",
+      "The crowd is ON ITS FEET! Four contenders, one ring, and {ref} keeping order. LET'S GO!",
+      "It's sumo night, folks! {ref} adjusts the stripes… this is going to be MAGNIFICENT!",
+    ],
+    "track-start": [
+      "{who} starts at the front of the track. The pressure is ON!",
+      "Fortune smiles on {who}, leading the track before a single shove!",
+    ],
+    planning: [
+      "Round {n}! The wrestlers are plotting in SECRET. I can hear the gears turning!",
+      "Round {n}! Shifty eyes all round, folks. Somebody is planning something DEVIOUS!",
+      "Round {n} begins! Tokens are clinking, plans are brewing, and I need a snack!",
+    ],
+    "planning-last": ["THE FINAL ROUND! Everything comes down to THIS! I can't watch! (I'm watching.)"],
+    acting: [
+      "The plans are REVEALED! Let the chaos BEGIN!",
+      "Cards on the table! Who blinks first? WHO BLINKS FIRST?!",
+      "Here we go! Every move is out in the open now!",
+    ],
+    skip: [
+      "{who} is still tying their belt — no move this round! Embarrassing!",
+      "{who} came last in the order and just stands there, waving at the crowd!",
+    ],
+    wait: [
+      "{who} WAITS… mind games! Pure psychological warfare!",
+      "{who} bides their time. The patience of a mountain monk!",
+      "{who} says 'after you'. So polite! So SUSPICIOUS!",
+    ],
+    cancel: [
+      "{who}'s plan is RUINED! Shoved backwards before they could take a step!",
+      "Oh, the HUMILIATION! {who} gets pushed back and the plan goes up in smoke!",
+    ],
+    stay: [
+      "{who} stands firm. Like a mountain. A very round mountain.",
+      "{who} doesn't budge an inch! Rooted like an ancient tree!",
+      "{who} stays put and glares at everyone. Intimidating!",
+    ],
+    turn: [
+      "{who} spins to face {dir}! What a PIROUETTE!",
+      "{who} whirls round to face {dir}! The judges give it a ten!",
+    ],
+    move: [
+      "{who} shuffles to {to} with menacing grace.",
+      "{who} creeps over to {to}… the tension is UNBEARABLE!",
+      "A bold step by {who} onto {to}!",
+    ],
+    push: [
+      "WHAM! {who} slams into {victims}!",
+      "{who} SHOVES {victims} across the ring! The crowd goes WILD!",
+      "Oh my goodness! {who} bulldozes {victims} like a runaway sushi cart!",
+    ],
+    pushref: [
+      "{who} bumps right into the referee! {ref} is NOT amused!",
+      "{who} shoves {ref}! You can't DO that! …Apparently you can!",
+    ],
+    center: [
+      "{who} storms the centre of the ring! {ref} scrambles out of the way!",
+      "{who} claims the middle! {ref} hops aside like a startled pigeon!",
+    ],
+    trackleft: ["{who} surges ahead on the track!", "Up the track goes {who}! The momentum is REAL!"],
+    trackright: ["{who} slides back on the track for that referee incident. Justice!", "The track punishes {who}. Down a place!"],
+    pushoff: [
+      "OUT! {victim} is SENT FLYING by {who}! Pack your bags!",
+      "GOODBYE, {victim}! {who} launches them clean out of the ring!",
+      "UNBELIEVABLE! {victim} is OUT, and {who} didn't even break a sweat!",
+    ],
+    refpushoff: ["The referee just knocked {victim} OUT of the ring?! Is that even LEGAL?!"],
+    walkoff: [
+      "{who} just… walked off the edge?! I have NEVER seen such confidence!",
+      "Oh no, {who}! That's the wrong way! OUT on their own two feet!",
+    ],
+    refoff: [
+      "SCANDAL! {who} pushed the REFEREE out of the ring and is DISQUALIFIED!",
+      "OUTRAGEOUS! {who} sends {ref} flying and gets thrown out! What a night!",
+    ],
+    winlast: [
+      "AND IT'S OVER! {who} IS THE LAST ONE STANDING! A LEGEND IS BORN!",
+      "VICTORY! {who} rules the ring! Somebody get this champion a trophy!",
+    ],
+    wintrack: [
+      "THE FINAL BELL! {who} takes it on the track! What a CHAMPION!",
+      "It's all over! {who} wins on the track, cool as a cucumber!",
+    ],
+  };
+
+  // The same history line always gets the same line of commentary.
+  function pick(list, seed) {
+    let h = 0;
+    for (const ch of seed) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return list[h % list.length];
+  }
+
+  function shout(v, ev, index) {
+    const who = (id) => `${avatarName(v.avatars[id])} (${NAMES[id]})`;
+    const ref = avatarName(v.refereeAvatar);
+    const words = { who: ev.id !== undefined ? who(ev.id) : "", ref, n: ev.round, to: ev.to, dir: ev.turn };
+    let key = ev.type;
+    switch (ev.type) {
+      case "planning":
+        key = ev.last ? "planning-last" : "planning";
+        break;
+      case "stay":
+        key = ev.turn ? "turn" : "stay";
+        break;
+      case "move": {
+        const victims = ev.pushed.filter((x) => x !== "ref").map(who);
+        if (victims.length) {
+          words.victims = victims.join(" AND ");
+          key = "push";
+        } else if (ev.pushed.includes("ref")) key = "pushref";
+        else key = "move";
+        break;
+      }
+      case "track":
+        if (ev.ref || ev.step > 0) key = "trackright";
+        else return null; // pushes already got their own line
+        break;
+      case "pushoff":
+        words.victim = who(ev.id);
+        if (ev.by === "ref") key = "refpushoff";
+        else words.who = who(ev.by);
+        break;
+      case "win":
+        key = ev.last ? "winlast" : "wintrack";
+        break;
+    }
+    const list = SHOUTS[key];
+    if (!list) return null;
+    return pick(list, `${index}:${key}`).replace(/\{(\w+)\}/g, (_, k) => words[k] ?? "");
+  }
+
+  // Watching rather than playing: a spectator device, or a game of bots on this device.
+  function isObserver(c) {
+    if (c.phase === "setup" || !c.v) return false;
+    if (mode === "network") return Boolean(net && net.you.spectator);
+    return c.v.seats.every((s) => s === "bot");
+  }
+
+  function renderAnnouncer(c) {
+    announcerEl.innerHTML = "";
+    announcerEl.hidden = !isObserver(c);
+    if (announcerEl.hidden) return;
+    const lines = [];
+    c.v.log.forEach((l, i) => {
+      if (!l.ev) return;
+      const text = shout(c.v, l.ev, i);
+      if (text) lines.push(text);
+    });
+    const recent = lines.slice(-5).reverse();
+    announcerEl.append(el("p", { className: "announcer-label", textContent: "📣 The announcer" }));
+    if (!recent.length) return;
+    announcerEl.append(el("p", { className: "announcer-headline", textContent: recent[0] }));
+    const older = el("ul", { className: "announcer-older" });
+    recent.slice(1).forEach((t) => older.append(el("li", { textContent: t })));
+    announcerEl.append(older);
   }
 
   function renderLog(c) {
