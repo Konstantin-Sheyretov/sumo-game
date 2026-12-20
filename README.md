@@ -141,7 +141,12 @@ another port: `PORT=9000 node server.js`.
   can't start, restart or move bots. It can pick an open colour to join as a player.
 - **The announcer:** spectators (and anyone watching a game of only bots on one device)
   get bombastic live commentary on the action. Players don't see it. It's made from the
-  public game history only, so it gives nothing away.
+  public game history only, so it gives nothing away. Tap **🔊 Sound on** in the
+  announcer's panel for taiko-drum music, sound effects (a gong for knockouts, a fanfare
+  for the win) and the announcer reading the commentary aloud; voice and music can be
+  switched off separately. It's all made in the browser (`sound.js`): the music and
+  effects with Web Audio, the voice with the browser's built-in speech, which sounds
+  different on different devices.
 - Devices that are offline aren't waited for, so one dead phone can't freeze the game.
 - **Dropped devices:** reloading the page keeps your colour. If a device drops out for
   good, another device can **Take over** its colour.

@@ -703,3 +703,44 @@ button#new-game {
 .announcer-older li {
   margin: 2px 0;
 }
+
+.announcer-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.announcer-top .announcer-label {
+  margin: 0;
+}
+
+.sound-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.sound-btn {
+  padding: 3px 9px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 999px;
+}
+
+.sound-btn.on {
+  background: #ffd23f;
+  color: #2a1a4a;
+  border-color: #ffd23f;
+}
+
+.sound-note {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}

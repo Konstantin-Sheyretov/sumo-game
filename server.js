@@ -27,6 +27,7 @@ const FILES = {
   "/engine.js": "engine.js",
   "/room.js": "room.js",
   "/avatars.js": "avatars.js",
+  "/sound.js": "sound.js",
   "/bot.js": "bot.js",
 };
 const TYPES = {

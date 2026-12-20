@@ -642,6 +642,107 @@
     return pick(list, `${index}:${key}`).replace(/\{(\w+)\}/g, (_, k) => words[k] ?? "");
   }
 
+  // ---------- sound for observers ----------
+  //
+  // Music, effects and the announcer's voice (sound.js). Browsers only play sound after a
+  // tap, so it starts with the "Sound on" button; which parts are on is remembered.
+
+  const SOUND_KEY = "sumo-sound";
+  let soundPrefs = loadSoundPrefs();
+  let soundOn = false; // "Sound on" was tapped on this page
+  let heardUpTo = -1; // the last history line already played
+
+  function loadSoundPrefs() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SOUND_KEY));
+      if (s && typeof s.voice === "boolean" && typeof s.music === "boolean") return s;
+    } catch (e) {
+      // Fall back to everything on.
+    }
+    return { voice: true, music: true };
+  }
+
+  function saveSoundPrefs() {
+    try {
+      localStorage.setItem(SOUND_KEY, JSON.stringify(soundPrefs));
+    } catch (e) {
+      // Not remembered; still applies now.
+    }
+  }
+
+  // The most dramatic effect among new events: the win, a knockout, a push, a new round.
+  function effectFor(events) {
+    const has = (pred) => events.some(pred);
+    if (has((e) => e.type === "win")) return "fanfare";
+    if (has((e) => ["pushoff", "walkoff", "refoff"].includes(e.type))) return "gong";
+    if (has((e) => e.type === "move" && e.pushed.length)) return "thump";
+    if (has((e) => e.type === "planning")) return "roll";
+    if (has((e) => e.type === "start" || e.type === "center")) return "ding";
+    return null;
+  }
+
+  // Play what's new since last time: one effect and the newest lines of commentary.
+  function playNew(c, items) {
+    const last = c.v.log.length - 1;
+    if (last < heardUpTo) heardUpTo = -1; // a new game started
+    const events = c.v.log.slice(heardUpTo + 1).map((l) => l.ev).filter(Boolean);
+    const fresh = items.filter((x) => x.i > heardUpTo);
+    heardUpTo = last;
+    SumoSound.music(soundPrefs.music && (c.phase === "planning" || c.phase === "acting"));
+    const fx = effectFor(events);
+    if (fx) SumoSound.effect(fx);
+    if (soundPrefs.voice) fresh.slice(-2).forEach((x) => SumoSound.say(x.text));
+  }
+
+  function soundControls(items) {
+    const row = el("div", { className: "sound-controls" });
+    if (!soundOn) {
+      row.append(
+        button(
+          "🔊 Sound on",
+          "sound-btn",
+          () => {
+            SumoSound.unlock();
+            soundOn = true;
+            // Start with the latest line rather than the whole history.
+            heardUpTo = items.length ? items[items.length - 1].i - 1 : -1;
+            render();
+          },
+          { sound: "on" },
+        ),
+      );
+      return row;
+    }
+    const toggle = (key, label) =>
+      button(
+        `${label}: ${soundPrefs[key] ? "on" : "off"}`,
+        "sound-btn" + (soundPrefs[key] ? " on" : ""),
+        () => {
+          soundPrefs[key] = !soundPrefs[key];
+          saveSoundPrefs();
+          if (key === "voice" && !soundPrefs.voice && window.speechSynthesis) speechSynthesis.cancel();
+          render();
+        },
+        { sound: key },
+      );
+    row.append(
+      toggle("voice", "🎙 Voice"),
+      toggle("music", "🥁 Music"),
+      button(
+        "🔇 Sound off",
+        "sound-btn",
+        () => {
+          soundOn = false;
+          SumoSound.stopAll();
+          render();
+        },
+        { sound: "off" },
+      ),
+    );
+    if (!SumoSound.canSpeak) row.append(el("span", { className: "sound-note", textContent: "(this browser can't speak)" }));
+    return row;
+  }
+
   // Watching rather than playing: a spectator device, or a game of bots on this device.
   function isObserver(c) {
     if (c.phase === "setup" || !c.v) return false;
@@ -652,15 +753,22 @@
   function renderAnnouncer(c) {
     announcerEl.innerHTML = "";
     announcerEl.hidden = !isObserver(c);
-    if (announcerEl.hidden) return;
-    const lines = [];
+    if (announcerEl.hidden) {
+      // Players never hear it either (e.g. a spectator who has just picked a colour).
+      if (window.SumoSound && SumoSound.unlocked) SumoSound.stopAll();
+      return;
+    }
+    const items = [];
     c.v.log.forEach((l, i) => {
       if (!l.ev) return;
       const text = shout(c.v, l.ev, i);
-      if (text) lines.push(text);
+      if (text) items.push({ i, text });
     });
-    const recent = lines.slice(-5).reverse();
-    announcerEl.append(el("p", { className: "announcer-label", textContent: "📣 The announcer" }));
+    if (soundOn) playNew(c, items);
+    const recent = items.slice(-5).reverse().map((x) => x.text);
+    announcerEl.append(
+      el("div", { className: "announcer-top" }, [el("p", { className: "announcer-label", textContent: "📣 The announcer" }), soundControls(items)]),
+    );
     if (!recent.length) return;
     announcerEl.append(el("p", { className: "announcer-headline", textContent: recent[0] }));
     const older = el("ul", { className: "announcer-older" });
