@@ -30,7 +30,18 @@
   };
   const TURNS = { forward: 0, left: -1, right: 1, stay: null };
 
-  // Pawns start in the corners, each facing the next pawn clockwise.
+  // Avatars (drawn by avatars.js): people pick one of the player avatars, bots get a
+  // robot at random, and each game has one of the referees at random.
+  const PLAYER_AVATARS = 8;
+  const BOT_AVATARS = 3;
+  const REFEREE_AVATARS = 3;
+
+  function validPlayerAvatar(id) {
+    return typeof id === "string" && /^p\d+$/.test(id) && Number(id.slice(1)) < PLAYER_AVATARS;
+  }
+
+  // The four corners, clockwise from the top left. A pawn in a corner faces the next
+  // corner clockwise. Which colour starts in which corner is drawn at random.
   const START = [
     { row: 0, col: 0, facing: "right" },
     { row: 0, col: SIZE - 1, facing: "down" },
@@ -67,10 +78,17 @@
   }
 
   // seatTypes: one "human" or "bot" per colour.
+  // options.avatars: the player avatar ("p0"…) each person picked, by colour.
   function create(seatTypes, options = {}) {
     const random = options.random || Math.random;
     const seats = seatTypes.slice();
     const isBot = (id) => seats[id] === "bot";
+    const chosen = NAMES.map((_, i) => {
+      const a = options.avatars && options.avatars[i];
+      return validPlayerAvatar(a) ? a : `p${i}`;
+    });
+    let avatars = chosen.slice();
+    let refereeAvatar = "r0";
 
     // phase: "idle" (not started) | "planning" | "acting" | "over"
     let phase = "idle";
@@ -116,15 +134,23 @@
     // ---------- start ----------
 
     function start() {
-      players = START.map((s, i) => ({
+      // Each colour starts in a random corner.
+      const corners = shuffle([0, 1, 2, 3]);
+      players = NAMES.map((name, i) => ({
         id: i,
-        name: NAMES[i],
+        name,
         alive: true,
         tokens: PRIORITIES.slice(),
         cycles: 0, // completed cycles of priority tokens
         lostToken: null,
-        ...s,
+        ...START[corners[i]],
       }));
+      // Bots get different robots at random (with more bots than robots, robots repeat);
+      // the referee is drawn at random too.
+      const robots = shuffle(Array.from({ length: BOT_AVATARS }, (_, i) => `b${i}`));
+      let nextRobot = 0;
+      avatars = chosen.map((a, i) => (isBot(i) ? robots[nextRobot++ % robots.length] : a));
+      refereeAvatar = `r${Math.floor(random() * REFEREE_AVATARS)}`;
       // The referee never acts. state: "center" (on the point between the 4 central squares),
       // "square" (on a board square, pushed like a pawn) or "gone" (pushed off the board).
       referee = { name: "Referee", state: "center", row: null, col: null };
@@ -143,6 +169,7 @@
       logs.length = 0;
       const bots = players.filter((p) => isBot(p.id)).map((p) => p.name);
       if (bots.length) log(`Bots: ${bots.join(", ")}`);
+      log(`Starting corners: ${players.map((p) => `${p.name} ${cellName(p.row, p.col)}`).join(", ")}`);
       log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`);
       log(`First cycle without: ${track.map((id) => `${NAMES[id]} token ${players[id].lostToken}`).join(", ")}`, "plan");
       startPlanning();
@@ -460,7 +487,7 @@
     // What the players in `viewerIds` may see. During planning, other players' plans,
     // tokens and cycles are hidden (only what was public when planning began is shown).
     function view(viewerIds = []) {
-      if (phase === "idle") return { phase, seats: seats.slice(), log: [] };
+      if (phase === "idle") return { phase, seats: seats.slice(), avatars: avatars.slice(), log: [] };
       const viewers = new Set(viewerIds);
       const planning = phase === "planning";
       const hidden = (id) => planning && !viewers.has(id);
@@ -472,6 +499,8 @@
         tokenCycles: TOKEN_CYCLES,
         cycle: Math.min(Math.min(...alivePlayers().map((p) => (planning ? publicCycles[p.id] : p.cycles))) + 1, TOKEN_CYCLES),
         seats: seats.slice(),
+        avatars: avatars.slice(),
+        refereeAvatar,
         players: players.map((p) => ({
           id: p.id,
           name: p.name,
@@ -518,10 +547,30 @@
       get seats() {
         return seats.slice();
       },
+      // The avatars people picked (bots' robots are drawn again each game).
+      get chosenAvatars() {
+        return chosen.slice();
+      },
     };
   }
 
-  const api = { create, SIZE, PRIORITIES, NAMES, FACINGS, VECTORS, TURNS, resolveCommand, commandText, cellName, inBounds };
+  const api = {
+    create,
+    SIZE,
+    PRIORITIES,
+    NAMES,
+    FACINGS,
+    VECTORS,
+    TURNS,
+    PLAYER_AVATARS,
+    BOT_AVATARS,
+    REFEREE_AVATARS,
+    validPlayerAvatar,
+    resolveCommand,
+    commandText,
+    cellName,
+    inBounds,
+  };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SumoEngine = api;
 })(typeof window !== "undefined" ? window : globalThis);

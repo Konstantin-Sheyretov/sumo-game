@@ -373,8 +373,8 @@ button#new-game {
 /* The referee: a neutral piece that never acts. */
 .referee {
   position: absolute;
-  inset: 22%;
-  border-radius: 6px;
+  inset: 14%;
+  border-radius: 8px;
   display: grid;
   place-items: center;
   font-weight: 800;
@@ -387,13 +387,18 @@ button#new-game {
   pointer-events: none;
 }
 
+.referee .ref-avatar {
+  position: absolute;
+  inset: 2%;
+}
+
 /* Before anyone enters the centre, the referee sits on the point between the 4 central squares. */
 .referee.at-center {
   inset: auto;
   top: 50%;
   left: 50%;
-  width: 13%;
-  height: 13%;
+  width: 17%;
+  height: 17%;
   transform: translate(-50%, -50%);
   z-index: 3;
 }
@@ -568,3 +573,95 @@ button#new-game {
 .join-info .secondary {
   margin-top: 10px;
 }
+
+/* Avatars (drawn by avatars.js). */
+.avatar svg,
+.mini-avatar svg,
+.pick-avatar svg,
+.ref-avatar svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* On a pawn: inside the colour ring, kept upright however the pawn is turned. */
+.pawn .avatar {
+  position: absolute;
+  inset: 5%;
+  transform: rotate(calc(-1 * var(--rot, 0deg)));
+}
+
+.pawn {
+  inset: 13%;
+}
+
+.mini-avatar {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  margin: -3px 4px -3px -6px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.queue .mini-avatar {
+  margin: -3px 6px -3px 0;
+  background: none;
+}
+
+.avatar-pick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin: 2px 0 12px;
+}
+
+.avatar-choice {
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  border-radius: 50%;
+}
+
+.avatar-choice.selected {
+  background: var(--chosen);
+  border: 2px solid var(--fg);
+}
+
+.avatar-choice:disabled {
+  opacity: 0.25;
+}
+
+.avatar-choice.selected:disabled {
+  opacity: 1;
+}
+
+.pick-avatar {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.bot-note {
+  margin: 0 0 12px;
+}
+
+.referee.mystery {
+  font-size: clamp(1rem, 5vw, 1.6rem);
+}
+
+/* With avatar faces on the pawns, revealed-plan arrows sit on the edge of the square. */
+.plan-badge {
+  width: 22px;
+  height: 22px;
+  font-size: 0.85rem;
+}
+
+.plan-badge.to-up { top: -9px; }
+.plan-badge.to-down { bottom: -9px; }
+.plan-badge.to-left { left: -9px; }
+.plan-badge.to-right { right: -9px; }
+.plan-badge.stay { right: -6px; bottom: -6px; }

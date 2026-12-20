@@ -4,8 +4,12 @@ A browser sumo game for 4 players on a 4×4 grid, played on one shared screen.
 
 ## Rules
 
+Before the game, each person picks an avatar (8 goofy faces, female and male); each bot
+gets one of 3 robot avatars at random, all different where possible. When the game
+starts, each colour is dealt a random corner, and one of 3 referees is picked at random.
+
 Every pawn faces a direction, shown by its pointer. Each pawn starts facing the next
-pawn clockwise.
+corner clockwise.
 
 Each round has two phases.
 
@@ -167,7 +171,8 @@ iPhones can join a game in the browser like any other device, but can't run the 
 ## Hosting on GitHub Pages
 
 The game is plain files with no build step: `engine.js` holds the rules and game state,
-`game.js` draws the page, `bot.js` is the computer player, `room.js` runs a
+`game.js` draws the page, `avatars.js` draws the avatars, `bot.js` is the computer
+player, `room.js` runs a
 multi-device room (lobby, presses, spectators), and `server.js` is the optional Wi-Fi
 server.
 

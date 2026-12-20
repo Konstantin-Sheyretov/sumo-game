@@ -17,8 +17,10 @@
     <details class="rules">
       <summary>Rules</summary>
       <p>Each round has two phases.</p>
-      <p>Every pawn faces a direction (shown by its pointer). Each pawn starts facing the next pawn
-        clockwise.</p>
+      <p>Before the game, each person picks an avatar; bots get a robot at random. When the game
+        starts, each colour is dealt a random corner, and the referee is picked at random.</p>
+      <p>Every pawn faces a direction (shown by its pointer). Each pawn starts facing the next
+        corner clockwise.</p>
       <p><strong>Planning:</strong> one by one, each player secretly picks a command and a priority
         number from 1 to 4. Commands: <em>forward</em> (move one square ahead), <em>left</em> /
         <em>right</em> (turn 90° that way, then move one square), or <em>stay</em>. When you act on a
@@ -65,6 +67,7 @@
     </div>
     <ul id="log" aria-label="Game history"></ul>
   </main>
+  <script src="avatars.js"></script>
   <script src="bot.js"></script>
   <script src="engine.js"></script>
   <script src="room.js"></script>

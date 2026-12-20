@@ -22,8 +22,9 @@
   function create(options = {}) {
     const join = options.join || (() => ({ note: "", code: null, urls: [] }));
 
-    // Each colour is "open" (for a person) or "bot"; `owner` is the device playing it.
-    const seats = Engine.NAMES.map(() => ({ type: "open", owner: null }));
+    // Each colour is "open" (for a person) or "bot"; `owner` is the device playing it, and
+    // `avatar` the face its player picked (bots get a robot at random when the game starts).
+    const seats = Engine.NAMES.map((_, i) => ({ type: "open", owner: null, avatar: `p${i}` }));
     let game = null; // null while in the lobby
     const online = new Map(); // device id -> number of open connections
 
@@ -79,9 +80,25 @@
     }
 
     function startGame(types) {
-      game = Engine.create(types);
+      game = Engine.create(types, { avatars: seats.map((s) => s.avatar) });
       game.start();
       autoAct();
+    }
+
+    // People's avatars are all different. A colour that turns back into a person's seat
+    // keeps its avatar unless someone else has it by now; then it gets a free one.
+    function avatarTaken(avatar, except) {
+      return seats.some((s, i) => i !== except && s.type !== "bot" && s.avatar === avatar);
+    }
+
+    function freeAvatar(seat) {
+      if (!avatarTaken(seats[seat].avatar, seat)) return;
+      for (let n = 0; n < Engine.PLAYER_AVATARS; n++) {
+        if (!avatarTaken(`p${n}`, seat)) {
+          seats[seat].avatar = `p${n}`;
+          return;
+        }
+      }
     }
 
     // When everyone has planned, the plans are revealed and acting starts.
@@ -127,7 +144,9 @@
           const s = seats[a.seat];
           if (s.type === "bot") {
             if (game) return "That colour is a bot in this game.";
+            if (s.owner && s.owner !== id && isOnline(s.owner)) return "Someone else is playing that colour.";
             s.type = "open";
+            freeAvatar(a.seat);
           }
           if (s.owner && s.owner !== id && isOnline(s.owner)) return "Someone else is playing that colour.";
           s.owner = id;
@@ -148,7 +167,19 @@
             s.owner = null;
           } else {
             s.type = "open";
+            freeAvatar(a.seat);
           }
+          return null;
+        }
+        case "avatar": {
+          if (game) return "Avatars can only be changed in the lobby.";
+          if (!validSeat(a.seat)) return "No such colour.";
+          const s = seats[a.seat];
+          if (s.type === "bot") return "Bots get a robot avatar at random.";
+          if (s.owner ? s.owner !== id : !mayVote(id)) return "You can only pick the avatar for your own colour.";
+          if (!Engine.validPlayerAvatar(a.avatar)) return "No such avatar.";
+          if (avatarTaken(a.avatar, a.seat)) return "Someone else has that avatar.";
+          s.avatar = a.avatar;
           return null;
         }
         case "start":
@@ -209,6 +240,7 @@
         lobby: {
           seats: seats.map((s) => ({
             type: s.type,
+            avatar: s.avatar,
             owner: s.owner === null ? null : s.owner === id ? "you" : "other",
             online: s.owner ? isOnline(s.owner) : false,
           })),
