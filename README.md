@@ -86,7 +86,62 @@ buttons or keys **1–4**, then **Lock in plan** (or press Enter).
 
 To play locally, open `index.html` in a browser; there's no build step.
 
+## Playing on several devices (same Wi-Fi)
+
+On GitHub Pages, everyone shares one device and passes it round to plan. To give each
+player their own phone, run the small game server on one device on the network:
+
+```bash
+node server.js
+```
+
+It needs only [Node.js](https://nodejs.org) 16 or newer (no packages to install). It
+prints an address such as `http://192.168.1.23:8080/`. Open that address in the browser
+on every device, including the one running the server if someone plays on it. To use
+another port: `PORT=9000 node server.js`.
+
+How it plays:
+
+- **Lobby:** each device taps **Play it** next to its colour. Any open colour can be
+  made a bot. **Start game** works once every colour has a player or a bot.
+- **Planning:** everyone plans at the same time on their own device; other players'
+  plans stay hidden until all plans are locked in.
+- **Acting:** only the player whose turn it is gets the Act / Wait buttons. Anyone can
+  press a bot's **Let … make its move** button.
+- **Dropped devices:** reloading the page keeps your colour. If a device drops out for
+  good, another device can **Take over** its colour.
+- One device can play more than one colour.
+
+The game lives on the server, so stopping it (Ctrl+C) ends the game.
+
+### Running the server on an Android phone
+
+1. Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) or its
+   GitHub releases (the Play Store version is outdated).
+2. In Termux, install Node.js and git, and get the game:
+   ```bash
+   pkg install nodejs git
+   ```
+   ```bash
+   git clone https://github.com/Konstantin-Sheyretov/sumo-game.git
+   ```
+3. Start it:
+   ```bash
+   cd sumo-game && node server.js
+   ```
+4. Keep the phone awake while you play: pull down Termux's notification and tap
+   **Acquire wakelock**, or keep the screen on. Android may otherwise pause the server.
+
+**No Wi-Fi?** Turn on the hosting phone's **hotspot** and have the others join it. The
+server and the game files are all on that phone, so no internet connection is needed.
+
+iPhones can join a game in the browser like any other device, but can't run the server.
+
 ## Hosting on GitHub Pages
+
+The game is plain files with no build step: `engine.js` holds the rules and game state,
+`game.js` draws the page, `bot.js` is the computer player and `server.js` is the
+optional multi-device server.
 
 The site is served by GitHub Pages straight from the `main` branch (Settings → Pages →
 Deploy from a branch), at https://konstantin-sheyretov.github.io/sumo-game/.

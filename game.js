@@ -1,68 +1,53 @@
+// The page: draws the game and passes players' choices to the engine.
+//
+// Two modes, picked automatically when the page loads:
+// - local:   opened from GitHub Pages or a file. The rules run here (engine.js) and the
+//            players share this one device, passing it round to plan.
+// - network: opened from server.js. The rules run on the server; this device controls the
+//            colours it picked in the lobby and gets updates as the game goes on.
 (() => {
   "use strict";
 
-  const SIZE = 4;
-  const PRIORITIES = [1, 2, 3, 4];
-  const TOKEN_CYCLES = 5; // the game ends once every player has used all tokens this many times
-  // The first cycle is one round short, because each player starts without one token.
-  const MAX_ROUNDS = TOKEN_CYCLES * PRIORITIES.length - 1;
-  const NAMES = ["Red", "Blue", "Green", "Yellow"];
-
-  // Facings in clockwise order, so turning right is +1 and turning left is -1.
-  const FACINGS = ["up", "right", "down", "left"];
-  const VECTORS = {
-    up: { row: -1, col: 0 },
-    right: { row: 0, col: 1 },
-    down: { row: 1, col: 0 },
-    left: { row: 0, col: -1 },
-  };
+  const E = window.SumoEngine;
+  const { SIZE, PRIORITIES, NAMES, FACINGS } = E;
   const ARROWS = { up: "↑", right: "→", down: "↓", left: "←" };
-
-  // Pawns start in the corners, each facing the next pawn clockwise.
-  const START = [
-    { row: 0, col: 0, facing: "right" },
-    { row: 0, col: SIZE - 1, facing: "down" },
-    { row: SIZE - 1, col: SIZE - 1, facing: "left" },
-    { row: SIZE - 1, col: 0, facing: "up" },
-  ];
-
   const COMMANDS = {
-    forward: { label: "Forward", symbol: "↑", turn: 0, key: ["ArrowUp", "w", "W"] },
-    left: { label: "Left", symbol: "↰", turn: -1, key: ["ArrowLeft", "a", "A"] },
-    right: { label: "Right", symbol: "↱", turn: 1, key: ["ArrowRight", "d", "D"] },
-    stay: { label: "Stay", symbol: "●", turn: null, key: ["ArrowDown", "s", "S"] },
+    forward: { label: "Forward", symbol: "↑", key: ["ArrowUp", "w", "W"] },
+    left: { label: "Left", symbol: "↰", key: ["ArrowLeft", "a", "A"] },
+    right: { label: "Right", symbol: "↱", key: ["ArrowRight", "d", "D"] },
+    stay: { label: "Stay", symbol: "●", key: ["ArrowDown", "s", "S"] },
   };
 
   const boardEl = document.getElementById("board");
   const statusEl = document.getElementById("status");
+  const roundEl = document.getElementById("round");
   const trackEl = document.getElementById("track");
   const panelEl = document.getElementById("panel");
   const logEl = document.getElementById("log");
   const resetBtn = document.getElementById("reset");
   const newGameBtn = document.getElementById("new-game");
 
+  // "loading" until we know whether a game server is there.
+  let mode = "loading";
+
+  // Local mode: who plays each colour ("human" or "bot"), the engine, and the colour that
+  // has just locked in a plan (while the "pass the device" screen is showing).
   const SEATS_KEY = "sumo-seats";
-
-  // Who plays each colour: "human" or "bot". Chosen on the setup screen.
   let seats = loadSeats();
+  let game = null;
+  let handoffFrom = null;
 
-  // phase: "setup" | "planning" | "handoff" | "acting" | "over"
-  let players, track, round, phase, planners, planIndex, plans, draft, queue, actIndex, winner, endReason;
-  // Each player's tokens at the start of the round. Everyone can work these out from the
-  // revealed priorities, so bots may plan with them without peeking at this round's choices.
-  let publicTokens;
-  // The referee never acts. state: "center" (on the point between the 4 central squares),
-  // "square" (on a board square, pushed like a pawn) or "gone" (pushed off the board).
-  let referee;
+  // Network mode: this device's id and the latest update from the server.
+  const CLIENT_KEY = "sumo-client";
+  let clientId = null;
+  let net = null;
+  let connected = false;
+  let errorText = "";
 
-  function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
+  // The plan being put together on this device.
+  let draft = { seat: null, round: null, command: null, priority: null };
+
+  // ---------- helpers ----------
 
   function loadSeats() {
     try {
@@ -84,118 +69,6 @@
     }
   }
 
-  function isBot(id) {
-    return seats[id] === "bot";
-  }
-
-  function displayName(id) {
-    return isBot(id) ? `${NAMES[id]} 🤖` : NAMES[id];
-  }
-
-  function makePlayers() {
-    players = START.map((s, i) => ({
-      id: i,
-      name: NAMES[i],
-      alive: true,
-      tokens: PRIORITIES.slice(),
-      cycles: 0, // completed cycles of priority tokens
-      lostToken: null,
-      ...s,
-    }));
-    referee = { name: "Referee", state: "center", row: null, col: null };
-  }
-
-  // The setup screen, where each colour is set to a person or a bot.
-  function showSetup() {
-    makePlayers();
-    track = [];
-    round = 1;
-    phase = "setup";
-    logEl.innerHTML = "";
-    render();
-  }
-
-  function reset() {
-    makePlayers();
-    track = shuffle(players.map((p) => p.id));
-    // For their first cycle, each player loses the token matching their track position:
-    // leftmost loses 1 (the highest priority), next loses 2, and so on.
-    track.forEach((id, i) => {
-      const p = players[id];
-      p.lostToken = PRIORITIES[i];
-      p.tokens = PRIORITIES.filter((n) => n !== p.lostToken);
-    });
-    round = 1;
-    winner = null;
-    endReason = "";
-    logEl.innerHTML = "";
-    const bots = players.filter((p) => isBot(p.id)).map((p) => p.name);
-    if (bots.length) log(`Bots: ${bots.join(", ")}`);
-    log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`);
-    log(
-      `First cycle without: ${track.map((id) => `${NAMES[id]} token ${players[id].lostToken}`).join(", ")}`,
-      "plan",
-    );
-    startPlanning();
-  }
-
-  // ---------- helpers ----------
-
-  function alivePlayers() {
-    return players.filter((p) => p.alive);
-  }
-
-  function playerAt(row, col) {
-    return players.find((p) => p.alive && p.row === row && p.col === col);
-  }
-
-  // A player pawn or the referee standing on the square, if any.
-  function pieceAt(row, col) {
-    if (referee.state === "square" && referee.row === row && referee.col === col) return referee;
-    return playerAt(row, col);
-  }
-
-  function isCentral(row, col) {
-    const lo = SIZE / 2 - 1;
-    const hi = SIZE / 2;
-    return row >= lo && row <= hi && col >= lo && col <= hi;
-  }
-
-  function inBounds(row, col) {
-    return row >= 0 && row < SIZE && col >= 0 && col < SIZE;
-  }
-
-  function cellName(row, col) {
-    return String.fromCharCode(65 + col) + (row + 1);
-  }
-
-  function turned(facing, turn) {
-    const i = FACINGS.indexOf(facing);
-    return FACINGS[(i + turn + FACINGS.length) % FACINGS.length];
-  }
-
-  // Where a command would take a pawn from its current position: new facing and square.
-  function resolveCommand(player, command) {
-    const c = COMMANDS[command];
-    if (c.turn === null) return null;
-    const facing = turned(player.facing, c.turn);
-    const v = VECTORS[facing];
-    return { facing, row: player.row + v.row, col: player.col + v.col };
-  }
-
-  function commandText(command) {
-    if (command === "stay") return "stay";
-    if (command === "forward") return "move forward";
-    return `turn ${command} and move`;
-  }
-
-  function log(text, cls) {
-    const li = document.createElement("li");
-    li.textContent = text;
-    if (cls) li.className = cls;
-    logEl.prepend(li);
-  }
-
   function el(tag, props = {}, children = []) {
     const node = document.createElement(tag);
     Object.assign(node, props);
@@ -203,438 +76,270 @@
     return node;
   }
 
-  // All living players plan every round, so they are always on the same cycle.
-  function currentCycle() {
-    const p = alivePlayers()[0];
-    return Math.min(p.cycles + 1, TOKEN_CYCLES);
+  function button(text, className, onClick, data = {}) {
+    const b = el("button", { type: "button", className, textContent: text });
+    Object.entries(data).forEach(([k, v]) => (b.dataset[k] = v));
+    b.addEventListener("click", onClick);
+    return b;
   }
 
-  // A copy of the game state for the bot. During planning, tokens are the public ones.
-  function snapshot() {
-    return {
-      size: SIZE,
-      round,
-      maxRounds: MAX_ROUNDS,
-      players: players.map((p) => ({
-        id: p.id,
-        alive: p.alive,
-        row: p.row,
-        col: p.col,
-        facing: p.facing,
-        cycles: p.cycles,
-        tokens: (phase === "planning" || phase === "handoff" ? publicTokens[p.id] : p.tokens).slice(),
-      })),
-      referee: { state: referee.state, row: referee.row, col: referee.col },
-      track: track.slice(),
-      queue: phase === "acting" ? queue.map((q) => ({ id: q.id, command: q.command, priority: q.priority, dir: q.dir, done: q.done })) : null,
-      actIndex: phase === "acting" ? actIndex : 0,
-    };
+  function cellName(row, col) {
+    return E.cellName(row, col);
   }
 
-  // ---------- planning ----------
-
-  function startPlanning() {
-    phase = "planning";
-    plans = {};
-    planners = alivePlayers().map((p) => p.id);
-    planIndex = 0;
-    publicTokens = players.map((p) => p.tokens.slice());
-    draft = { command: null, priority: null };
-    log(`— Round ${round}/${MAX_ROUNDS}: planning —`, "round");
-    advancePlanning();
+  function commandText(command) {
+    return E.commandText(command);
   }
 
-  // Let bots plan until it is a person's turn; once everyone has planned, act.
-  function advancePlanning() {
-    while (planIndex < planners.length && isBot(planners[planIndex])) {
-      const id = planners[planIndex];
-      commitPlan(players[id], SumoBot.plan(snapshot(), id));
-      planIndex++;
+  // ---------- what this device sees ----------
+
+  // Everything the drawing code needs: the game view, the colours this device controls,
+  // and whose plan (if anyone's) is being made here right now.
+  function context() {
+    if (mode === "local") {
+      if (!game) return { phase: "setup", v: null, mine: new Set(), planner: null };
+      const humans = NAMES.map((_, i) => i).filter((i) => !game.isBot(i));
+      let planner = null;
+      if (game.phase === "planning" && handoffFrom === null) {
+        const next = game.waitingToPlan().find((id) => !game.isBot(id));
+        planner = next === undefined ? null : next;
+      }
+      // While planning, show only what the current planner may see.
+      const viewers = game.phase === "planning" ? (planner === null ? [] : [planner]) : humans;
+      const v = game.view(viewers);
+      return withDraft({ phase: v.phase, v, mine: new Set(humans), planner });
     }
-    if (planIndex < planners.length) {
-      phase = "planning";
-      draft = { command: null, priority: null };
-      render();
-    } else {
-      startActing();
+
+    if (!net || !net.game) return { phase: "setup", v: null, mine: new Set(net ? net.you.seats : []), planner: null };
+    const v = net.game;
+    const mine = new Set(net.you.seats);
+    let planner = null;
+    if (v.phase === "planning") {
+      const next = v.waitingToPlan.find((id) => mine.has(id) && v.seats[id] !== "bot");
+      planner = next === undefined ? null : next;
     }
+    return withDraft({ phase: v.phase, v, mine, planner });
   }
 
-  function commitPlan(p, plan) {
-    plans[p.id] = { command: plan.command, priority: plan.priority };
-    p.tokens = p.tokens.filter((t) => t !== plan.priority);
-    if (p.tokens.length === 0) {
-      p.tokens = PRIORITIES.slice();
-      p.cycles++;
-      p.lostToken = null;
+  // Start a fresh draft whenever the planner or the round changes.
+  function withDraft(c) {
+    if (draft.seat !== c.planner || draft.round !== c.v.round) {
+      draft = { seat: c.planner, round: c.v.round, command: null, priority: null };
     }
+    return c;
   }
 
-  // Index of the next person (not a bot) still to plan after `from`, or -1.
-  function nextHumanPlanner(from) {
-    for (let i = from + 1; i < planners.length; i++) if (!isBot(planners[i])) return i;
-    return -1;
+  function isBotSeat(v, id) {
+    return v.seats[id] === "bot";
   }
 
-  function planner() {
-    return players[planners[planIndex]];
+  function displayName(v, id) {
+    return isBotSeat(v, id) ? `${NAMES[id]} 🤖` : NAMES[id];
+  }
+
+  function lobbySeat(id) {
+    return net && net.lobby ? net.lobby.seats[id] : null;
+  }
+
+  // In network mode: a colour whose player has dropped off, so another device may take it.
+  function canTakeOver(id) {
+    const s = lobbySeat(id);
+    return mode === "network" && s && s.type !== "bot" && s.owner !== "you" && (!s.owner || !s.online);
+  }
+
+  // ---------- actions ----------
+
+  function act(action) {
+    if (mode === "loading") return;
+    if (mode === "network") return send(action);
+    switch (action.type) {
+      case "start":
+        game = E.create(seats);
+        game.start();
+        handoffFrom = null;
+        break;
+      case "plan":
+        if (game.submitPlan(action.seat, action.plan)) handoffFrom = action.seat;
+        break;
+      case "continue":
+        handoffFrom = null;
+        break;
+      case "act":
+        game.actNow(action.facing);
+        break;
+      case "wait":
+        game.waitTurn();
+        break;
+      case "bot":
+        game.botStep();
+        break;
+      case "restart":
+        game = E.create(game.seats);
+        game.start();
+        handoffFrom = null;
+        break;
+      case "lobby":
+        game = null;
+        break;
+    }
+    // Once everyone has planned (and nobody is looking at the hand-over screen), act.
+    if (game && game.phase === "planning" && handoffFrom === null && game.allPlanned()) game.startActing();
+    render();
+  }
+
+  function send(action) {
+    errorText = "";
+    fetch("api/action", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client: clientId, ...action }),
+    })
+      .then((r) => r.json().catch(() => ({})).then((body) => ({ ok: r.ok, body })))
+      .then(({ ok, body }) => {
+        if (!ok) {
+          errorText = body.error || "That didn't work.";
+          render();
+        }
+      })
+      .catch(() => {
+        errorText = "Couldn't reach the game server.";
+        render();
+      });
   }
 
   function chooseCommand(command) {
-    if (phase !== "planning" || !COMMANDS[command]) return;
+    const c = context();
+    if (c.planner === null || !COMMANDS[command]) return;
     draft.command = command;
     render();
   }
 
   function choosePriority(n) {
-    if (phase !== "planning" || !planner().tokens.includes(n)) return;
+    const c = context();
+    if (c.planner === null || !c.v.players[c.planner].tokens.includes(n)) return;
     draft.priority = n;
     render();
   }
 
   function lockIn() {
-    if (phase !== "planning" || draft.command === null || draft.priority === null) return;
-    commitPlan(planner(), draft);
-    draft = { command: null, priority: null };
-    phase = "handoff";
-    render();
+    const c = context();
+    if (c.planner === null || draft.command === null || draft.priority === null) return;
+    const plan = { command: draft.command, priority: draft.priority };
+    draft = { seat: null, round: null, command: null, priority: null };
+    act({ type: "plan", seat: c.planner, plan });
   }
 
-  function continueFromHandoff() {
-    if (phase !== "handoff") return;
-    planIndex++;
-    advancePlanning();
-  }
-
-  // ---------- acting ----------
-
-  function startActing() {
-    phase = "acting";
-    // Priority order: lower number first; ties go to whoever is further left on the track.
-    queue = planners
-      .map((id) => {
-        const target = resolveCommand(players[id], plans[id].command);
-        // `dir` is the absolute direction the move will go (null for stay).
-        return { id, ...plans[id], dir: target ? target.facing : null, done: false, outcome: "" };
-      })
-      .sort((a, b) => a.priority - b.priority || track.indexOf(a.id) - track.indexOf(b.id));
-    log(`— Round ${round}/${MAX_ROUNDS}: acting —`, "round");
-    queue.forEach((q) => log(`${NAMES[q.id]} planned: priority ${q.priority}, ${commandText(q.command)}`, "plan"));
-    // In the first round, the player last in priority order does not get to act.
-    if (round === 1) {
-      const last = queue[queue.length - 1];
-      last.done = true;
-      last.outcome = "skipped (last in round 1)";
-      log(`${NAMES[last.id]} is last in priority order in round 1 and does not move.`);
-    }
-    // actIndex points into `queue` at the player currently being asked.
-    actIndex = queue.findIndex((q) => !q.done);
-    render();
-  }
-
-  // Players who still have to act this round, in priority order.
-  function pending() {
-    return queue.filter((q) => !q.done);
-  }
-
-  // The player currently being asked whether to act now or wait.
-  function offered() {
-    return queue[actIndex];
-  }
-
-  // The player last in priority order among those still to act must act.
-  function mustAct() {
-    const p = pending();
-    return offered() === p[p.length - 1];
-  }
-
-  // Pass the choice to the next player still to act, going round in priority order.
-  // So after you wait, everyone else still to act chooses before you choose again.
-  function advance() {
-    for (let step = 1; step <= queue.length; step++) {
-      const i = (actIndex + step) % queue.length;
-      if (!queue[i].done) {
-        actIndex = i;
-        return;
-      }
-    }
-  }
-
-  // When it's a bot's turn to act or wait, nothing happens until someone presses
-  // the bot's button; then the bot chooses and its choice is carried out.
-  function botStep() {
-    if (phase !== "acting" || !isBot(offered().id)) return;
-    const q = offered();
-    if (SumoBot.actOrWait(snapshot(), q.id) === "wait" && !mustAct()) waitTurn();
-    else actNow(q.command === "stay" ? SumoBot.stayFacing(snapshot(), q.id) : undefined);
-  }
-
-  function waitTurn() {
-    if (phase !== "acting" || mustAct()) return;
-    const q = offered();
-    q.waiting = true;
-    log(`${NAMES[q.id]} waits.`);
-    advance();
-    offered().waiting = false;
-    render();
-  }
-
-  // `facing`: for a "stay" plan, the way the pawn turns to face as it stays (optional).
-  function actNow(facing) {
-    if (phase !== "acting") return;
-    const q = offered();
-    q.done = true;
-    q.waiting = false;
-    q.outcome = "acted";
-    performCommand(players[q.id], q.command, q.command === "stay" ? facing : undefined);
-
-    const remaining = alivePlayers();
-    if (remaining.length === 1) {
-      return endGame(remaining[0], "last pawn standing");
-    }
-    if (pending().length === 0) {
-      if (alivePlayers().every((p) => p.cycles >= TOKEN_CYCLES)) {
-        return endGame(players[track[0]], `leftmost on the track after ${TOKEN_CYCLES} full cycles of priority tokens`);
-      }
-      round++;
-      startPlanning();
-      return;
-    }
-    advance();
-    offered().waiting = false;
-    render();
-  }
-
-  function opposite(dir) {
-    return turned(dir, 2);
-  }
-
-  // Called for every pawn that was pushed (and is still on the board).
-  function cancelIfPushedBack(pawn, pushDir) {
-    if (phase !== "acting") return;
-    const q = queue.find((x) => x.id === pawn.id && !x.done);
-    if (q && q.dir && q.dir === opposite(pushDir)) {
-      q.done = true;
-      q.outcome = "cancelled";
-      log(`${pawn.name} was pushed ${pushDir}, against its planned move — its move is cancelled.`);
-    }
-  }
-
-  function endGame(player, reason) {
-    winner = player;
-    endReason = reason;
-    phase = "over";
-    log(`${winner.name} wins — ${reason}!`, "win");
-    render();
-  }
-
-  function performCommand(player, command, stayFacing) {
-    if (!player.alive) {
-      log(`${player.name} is out and does nothing.`);
-      return;
-    }
-    const from = cellName(player.row, player.col);
-    const target = resolveCommand(player, command);
-    if (!target) {
-      // Staying: the pawn may turn to face any direction.
-      if (stayFacing && stayFacing !== player.facing) {
-        player.facing = stayFacing;
-        log(`${player.name} stays on ${from} and turns to face ${stayFacing}.`);
-      } else {
-        log(`${player.name} stays on ${from}, facing ${player.facing}.`);
-      }
-      return;
-    }
-    const v = VECTORS[target.facing];
-    const turnedText = target.facing !== player.facing ? `turns ${command}, ` : "";
-    player.facing = target.facing;
-
-    // Walking off the board is allowed, and knocks the pawn out.
-    if (!inBounds(target.row, target.col)) {
-      player.alive = false;
-      log(`${player.name} ${turnedText}walks off the board from ${from} and is out!`, "out");
-      finishAction();
-      return;
-    }
-
-    // Collect the contiguous line of pieces (pawns and the referee) in front of the mover.
-    const chain = [];
-    let r = target.row;
-    let c = target.col;
-    let p;
-    while (inBounds(r, c) && (p = pieceAt(r, c))) {
-      chain.push(p);
-      r += v.row;
-      c += v.col;
-    }
-
-    // Shift the line from the far end; anything leaving the board is off.
-    for (let i = chain.length - 1; i >= 0; i--) {
-      const q = chain[i];
-      q.row += v.row;
-      q.col += v.col;
-      if (!inBounds(q.row, q.col)) {
-        if (q === referee) referee.state = "gone";
-        else q.alive = false;
-      }
-    }
-    player.row = target.row;
-    player.col = target.col;
-
-    let text = `${player.name} ${turnedText}${from} → ${cellName(target.row, target.col)}`;
-    const pushedNames = chain.filter((q) => q === referee || q.alive).map((q) => q.name);
-    if (pushedNames.length) text += `, pushing ${pushedNames.join(" and ")}`;
-    log(text);
-
-    // Each piece in the line that directly pushes the next one is responsible for that push.
-    const line = [player, ...chain];
-    for (let i = 0; i < chain.length; i++) {
-      const pusher = line[i];
-      const pushed = line[i + 1];
-      if (pusher === referee) {
-        if (!pushed.alive) log(`${pushed.name} was pushed off the board by the Referee and is out!`, "out");
-        continue;
-      }
-      if (pushed === referee) {
-        if (referee.state === "gone") {
-          pusher.alive = false;
-          log(`${pusher.name} pushed the Referee off the board and is out! The Referee leaves the game.`, "out");
-        } else {
-          moveOnTrack(pusher, +1, "pushed the Referee");
-        }
-      } else {
-        if (!pushed.alive) log(`${pushed.name} was pushed off the board by ${pusher.name} and is out!`, "out");
-        moveOnTrack(pusher, -1, `pushed ${pushed.name}`);
-      }
-    }
-    chain.filter((q) => q !== referee && q.alive).forEach((q) => cancelIfPushedBack(q, target.facing));
-
-    // The first pawn to enter a central square bumps the Referee off the centre point
-    // to the diagonally opposite central square. This does not affect the track.
-    if (referee.state === "center" && player.alive && isCentral(player.row, player.col)) {
-      referee.row = SIZE - 1 - player.row;
-      referee.col = SIZE - 1 - player.col;
-      referee.state = "square";
-      log(`${player.name} enters the centre; the Referee moves to ${cellName(referee.row, referee.col)}.`);
-    }
-
-    finishAction();
-  }
-
-  // Remove knocked-out pawns from the track and from this round's queue.
-  function finishAction() {
-    track = track.filter((id) => players[id].alive);
-    queue
-      .filter((x) => !x.done && !players[x.id].alive)
-      .forEach((x) => {
-        x.done = true;
-        x.outcome = "out";
-      });
-  }
-
-  // step -1 moves a player one place left on the track, +1 one place right.
-  function moveOnTrack(player, step, why) {
-    if (!player.alive) return;
-    track = track.filter((id) => players[id].alive);
-    const i = track.indexOf(player.id);
-    const j = i + step;
-    if (i < 0 || j < 0 || j >= track.length) return;
-    [track[i], track[j]] = [track[j], track[i]];
-    log(`${player.name} ${why} and moves ${step < 0 ? "left" : "right"} on the track.`);
-  }
-
-  // ---------- rendering ----------
+  // ---------- drawing ----------
 
   function render() {
-    renderStatus();
-    renderTrack();
-    renderBoard();
-    renderPanel();
-    newGameBtn.hidden = phase === "setup";
-    resetBtn.hidden = phase === "setup";
+    const c = context();
+    renderStatus(c);
+    renderTrack(c);
+    renderBoard(c);
+    renderPanel(c);
+    renderLog(c);
+    const inGame = c.phase !== "setup";
+    resetBtn.hidden = !inGame;
+    newGameBtn.hidden = !inGame;
+    newGameBtn.textContent = mode === "network" ? "Back to lobby" : "New game";
   }
 
-  function roundInfo() {
-    return `Round ${round}/${MAX_ROUNDS} · token cycle ${currentCycle()}/${TOKEN_CYCLES}`;
-  }
-
-  function renderStatus() {
+  function renderStatus(c) {
+    const { v } = c;
     let text;
     let color = "var(--fg)";
-    if (phase === "setup") {
-      text = "New game: choose who plays";
-    } else if (phase === "planning") {
-      text = `${planner().name}, plan your action`;
-      color = `var(--p${planner().id + 1})`;
-    } else if (phase === "handoff") {
-      text = "Planning…";
-    } else if (phase === "acting") {
-      const q = offered();
-      if (isBot(q.id)) text = `${displayName(q.id)}'s turn to act or wait`;
-      else text = mustAct() ? `${NAMES[q.id]} must act now` : `${NAMES[q.id]}: act now or wait?`;
-      color = `var(--p${q.id + 1})`;
+    if (c.phase === "setup") {
+      text = mode === "network" ? "Lobby: pick your colour" : mode === "local" ? "New game: choose who plays" : "";
+    } else if (c.phase === "planning") {
+      if (c.planner !== null) {
+        text = `${NAMES[c.planner]}, plan your action`;
+        color = `var(--p${c.planner + 1})`;
+      } else if (mode === "local") {
+        text = "Planning…";
+      } else {
+        text = `Waiting for ${v.waitingToPlan.map((id) => NAMES[id]).join(", ")} to plan…`;
+      }
+    } else if (c.phase === "acting") {
+      const id = v.offered;
+      if (isBotSeat(v, id)) text = `${displayName(v, id)}'s turn to act or wait`;
+      else if (c.mine.has(id)) text = v.mustAct ? `${NAMES[id]} must act now` : `${NAMES[id]}: act now or wait?`;
+      else text = `Waiting for ${NAMES[id]} to act or wait…`;
+      color = `var(--p${id + 1})`;
     } else {
-      text = `${winner.name} wins!`;
-      color = `var(--p${winner.id + 1})`;
+      text = `${NAMES[v.winner]} wins!`;
+      color = `var(--p${v.winner + 1})`;
     }
     statusEl.textContent = text;
     statusEl.style.color = color;
-    document.getElementById("round").textContent = phase === "setup" ? "" : roundInfo();
+
+    let info = c.phase === "setup" ? "" : `Round ${v.round}/${v.maxRounds} · token cycle ${v.cycle}/${v.tokenCycles}`;
+    if (mode === "network") {
+      const you = [...c.mine].map((id) => NAMES[id]);
+      info += `${info ? " · " : ""}${you.length ? `You: ${you.join(", ")}` : "You are watching"}`;
+    }
+    roundEl.textContent = info;
   }
 
-  function renderTrack() {
+  function renderTrack(c) {
     trackEl.innerHTML = "";
-    if (phase === "setup") return;
+    if (c.phase === "setup") return;
+    const { v } = c;
     trackEl.append(el("span", { className: "track-label", textContent: "Track:" }));
-    track.forEach((id) => {
-      trackEl.append(el("span", { className: `tag p${id + 1}`, textContent: displayName(id) }));
+    v.track.forEach((id) => {
+      trackEl.append(el("span", { className: `tag p${id + 1}`, textContent: displayName(v, id) }));
     });
-    players
+    v.players
       .filter((p) => !p.alive)
       .forEach((p) => trackEl.append(el("span", { className: `tag p${p.id + 1} out`, textContent: `${p.name} (out)` })));
   }
 
-  function renderBoard() {
-    const planning = phase === "planning";
-    const me = planning ? planner() : null;
+  function renderBoard(c) {
+    boardEl.innerHTML = "";
+    if (c.phase === "setup") {
+      drawEmptyBoard();
+      return;
+    }
+    const { v } = c;
+    const me = c.planner !== null ? v.players[c.planner] : null;
     let actorId = null;
-    if (phase === "acting") actorId = offered().id;
-    if (phase === "over") actorId = winner.id;
+    if (c.phase === "acting") actorId = v.offered;
+    if (c.phase === "over") actorId = v.winner;
 
     // Squares the current planner can click, keyed by "row,col".
     const targets = {};
-    if (planning) {
+    if (me) {
       for (const cmd of ["forward", "left", "right"]) {
-        const t = resolveCommand(me, cmd);
-        if (inBounds(t.row, t.col)) targets[`${t.row},${t.col}`] = cmd;
+        const t = E.resolveCommand(me, cmd);
+        if (E.inBounds(t.row, t.col)) targets[`${t.row},${t.col}`] = cmd;
       }
       targets[`${me.row},${me.col}`] = "stay";
     }
+    const refOn = (row, col) => v.referee.state === "square" && v.referee.row === row && v.referee.col === col;
 
-    boardEl.innerHTML = "";
     for (let row = 0; row < SIZE; row++) {
       for (let col = 0; col < SIZE; col++) {
         const cell = el("button", { type: "button", className: "cell" });
         cell.setAttribute("role", "gridcell");
-        const occupant = playerAt(row, col);
+        const occupant = v.players.find((p) => p.alive && p.row === row && p.col === col);
         let label = cellName(row, col);
 
-        if (pieceAt(row, col) === referee) {
+        if (refOn(row, col)) {
           cell.append(el("span", { className: "referee", textContent: "R" }));
           label += ", Referee";
         }
         if (occupant) {
-          cell.append(pawnEl(occupant, planning ? occupant.id === me.id : occupant.id === actorId));
+          cell.append(pawnEl(occupant, me ? occupant.id === me.id : occupant.id === actorId));
           label += `, ${occupant.name} pawn facing ${occupant.facing}`;
           // Once plans are revealed, show each pending move's direction on the pawn.
-          const q = phase === "acting" ? queue.find((x) => x.id === occupant.id && !x.done) : null;
+          const q = v.queue ? v.queue.find((x) => x.id === occupant.id && !x.done) : null;
           if (q) {
-            const badge = el("span", {
-              className: `plan-badge ${q.dir ? `to-${q.dir}` : "stay"}`,
-              textContent: q.dir ? ARROWS[q.dir] : "■",
-              title: `${occupant.name} plans to ${commandText(q.command)} (priority ${q.priority})`,
-            });
-            cell.append(badge);
+            cell.append(
+              el("span", {
+                className: `plan-badge ${q.dir ? `to-${q.dir}` : "stay"}`,
+                textContent: q.dir ? ARROWS[q.dir] : "■",
+                title: `${occupant.name} plans to ${commandText(q.command)} (priority ${q.priority})`,
+              }),
+            );
             label += `, plans to ${q.dir ? `move ${q.dir}` : "stay"}`;
           }
         }
@@ -654,11 +359,32 @@
       }
     }
 
-    if (referee.state === "center") {
+    if (v.referee.state === "center") {
       const ref = el("span", { className: "referee at-center", textContent: "R" });
       ref.setAttribute("aria-label", "Referee on the centre point");
       boardEl.append(ref);
     }
+  }
+
+  // Before a game starts: pawns in their corners and the referee in the centre.
+  function drawEmptyBoard() {
+    const starts = [
+      { row: 0, col: 0, facing: "right" },
+      { row: 0, col: SIZE - 1, facing: "down" },
+      { row: SIZE - 1, col: SIZE - 1, facing: "left" },
+      { row: SIZE - 1, col: 0, facing: "up" },
+    ];
+    for (let row = 0; row < SIZE; row++) {
+      for (let col = 0; col < SIZE; col++) {
+        const cell = el("button", { type: "button", className: "cell", tabIndex: -1 });
+        cell.setAttribute("role", "gridcell");
+        const i = starts.findIndex((s) => s.row === row && s.col === col);
+        if (i >= 0) cell.append(pawnEl({ id: i, facing: starts[i].facing }, false));
+        cell.setAttribute("aria-label", cellName(row, col));
+        boardEl.append(cell);
+      }
+    }
+    boardEl.append(el("span", { className: "referee at-center", textContent: "R" }));
   }
 
   function pawnEl(player, active) {
@@ -671,62 +397,129 @@
     return pawn;
   }
 
-  function renderPanel() {
-    panelEl.innerHTML = "";
-    if (phase === "setup") renderSetupPanel();
-    else if (phase === "planning") renderPlanningPanel();
-    else if (phase === "handoff") renderHandoffPanel();
-    else if (phase === "acting") renderActingPanel();
-    else renderOverPanel();
+  function renderLog(c) {
+    logEl.innerHTML = "";
+    if (!c.v || !c.v.log) return;
+    for (let i = c.v.log.length - 1; i >= 0; i--) {
+      const l = c.v.log[i];
+      logEl.append(el("li", { textContent: l.text, className: l.cls }));
+    }
   }
 
+  function renderPanel(c) {
+    panelEl.innerHTML = "";
+    if (mode === "network" && (!connected || errorText)) {
+      panelEl.append(
+        el("p", {
+          className: "net-banner",
+          textContent: !connected ? "Connection to the game server lost — reconnecting…" : errorText,
+        }),
+      );
+    }
+    if (c.phase === "setup") {
+      if (mode === "loading") panelEl.append(el("p", { className: "small", textContent: "Loading…" }));
+      else if (mode === "network" && !net) panelEl.append(el("p", { className: "small", textContent: "Connecting to the game server…" }));
+      else if (mode === "network") renderLobbyPanel(c);
+      else renderSetupPanel();
+    } else if (c.phase === "planning") {
+      if (c.planner !== null) renderPlanningPanel(c);
+      else if (mode === "local") renderHandoffPanel(c);
+      else renderWaitingToPlanPanel(c);
+    } else if (c.phase === "acting") {
+      renderActingPanel(c);
+    } else {
+      renderOverPanel(c);
+    }
+  }
+
+  // Local mode: each colour is a person or a bot.
   function renderSetupPanel() {
     const rows = el("div", { className: "setup" });
-    players.forEach((p) => {
-      const row = el("div", { className: "setup-row" }, [
-        el("span", { className: `tag p${p.id + 1}`, textContent: p.name }),
-      ]);
+    NAMES.forEach((name, id) => {
+      const row = el("div", { className: "setup-row" }, [el("span", { className: `tag p${id + 1}`, textContent: name })]);
       for (const [value, label] of [["human", "Person"], ["bot", "Bot 🤖"]]) {
-        const b = el("button", { type: "button", className: "choice wide", textContent: label });
-        b.dataset.seat = `${p.id}-${value}`;
-        b.setAttribute("aria-pressed", String(seats[p.id] === value));
-        if (seats[p.id] === value) b.classList.add("selected");
-        b.addEventListener("click", () => {
-          seats[p.id] = value;
-          saveSeats();
-          render();
-        });
+        const b = button(
+          label,
+          "choice wide" + (seats[id] === value ? " selected" : ""),
+          () => {
+            seats[id] = value;
+            saveSeats();
+            render();
+          },
+          { seat: `${id}-${value}` },
+        );
+        b.setAttribute("aria-pressed", String(seats[id] === value));
         row.append(b);
       }
       rows.append(row);
     });
 
     const allBots = seats.every((x) => x === "bot");
-    const start = el("button", {
-      type: "button",
-      className: "primary",
-      textContent: allBots ? "Start game (watch the bots)" : "Start game",
-    });
-    start.addEventListener("click", reset);
     panelEl.append(
-      el("p", { className: "small", textContent: "Set each colour to a person or a bot. Bots plan instantly; when a bot is to act or wait, press its button to let it choose." }),
+      el("p", {
+        className: "small",
+        textContent:
+          "Set each colour to a person or a bot. Bots plan instantly; when a bot is to act or wait, press its button to let it choose.",
+      }),
+      rows,
+      button(allBots ? "Start game (watch the bots)" : "Start game", "primary", () => act({ type: "start" })),
+    );
+  }
+
+  // Network mode: each device picks the colour(s) it plays; other colours can be bots.
+  function renderLobbyPanel() {
+    const rows = el("div", { className: "setup" });
+    net.lobby.seats.forEach((s, id) => {
+      const row = el("div", { className: "setup-row" }, [el("span", { className: `tag p${id + 1}`, textContent: NAMES[id] })]);
+      if (s.type === "bot") {
+        row.append(el("span", { className: "seat-status", textContent: "Bot 🤖" }));
+        row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
+        row.append(button("Make open", "choice wide", () => act({ type: "setType", seat: id, value: "open" }), { seat: `${id}-open` }));
+      } else if (s.owner === "you") {
+        row.append(el("span", { className: "seat-status you", textContent: "You ✓" }));
+        row.append(button("Leave", "choice wide", () => act({ type: "release", seat: id }), { seat: `${id}-release` }));
+      } else if (s.owner === "other") {
+        row.append(el("span", { className: "seat-status", textContent: s.online ? "Taken" : "Taken (offline)" }));
+        if (!s.online) row.append(button("Take over", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
+      } else {
+        row.append(el("span", { className: "seat-status", textContent: "Open" }));
+        row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
+        row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
+      }
+      rows.append(row);
+    });
+
+    const ready = net.lobby.seats.every((s) => s.type === "bot" || s.owner);
+    const start = button("Start game", "primary", () => act({ type: "start" }), { act: "start" });
+    start.disabled = !ready;
+
+    const join = el("div", { className: "join-info" }, [
+      el("p", { className: "small", textContent: "Other devices on this Wi-Fi join by opening:" }),
+      ...net.lobby.urls.map((u) => el("p", { className: "join-url", textContent: u })),
+    ]);
+
+    panelEl.append(
+      el("p", {
+        className: "small",
+        textContent: "Pick the colour you'll play on this device. Every colour needs a player or a bot before the game can start.",
+      }),
       rows,
       start,
+      ready ? el("span") : el("p", { className: "small", textContent: "Waiting for every open colour to be picked…" }),
+      join,
     );
   }
 
   // The priority tokens each other player had left when this round's planning began.
   // This is public: everyone can work it out from the priorities revealed so far.
-  function othersTokensEl(me) {
+  function othersTokensEl(v, me) {
     const box = el("div", { className: "others-tokens" }, [
       el("p", { className: "small", textContent: "Other players' tokens at the start of planning:" }),
     ]);
-    for (const p of alivePlayers()) {
-      if (p.id === me.id) continue;
-      const left = publicTokens[p.id];
-      const row = el("div", { className: "tokens-row" }, [
-        el("span", { className: `tag p${p.id + 1}`, textContent: displayName(p.id) }),
-      ]);
+    for (const p of v.players) {
+      if (!p.alive || p.id === me.id) continue;
+      const left = v.publicTokens[p.id];
+      const row = el("div", { className: "tokens-row" }, [el("span", { className: `tag p${p.id + 1}`, textContent: displayName(v, p.id) })]);
       for (const n of PRIORITIES) {
         const has = left.includes(n);
         const chip = el("span", { className: "token" + (has ? "" : " used"), textContent: n });
@@ -739,84 +532,100 @@
     return box;
   }
 
-  function renderPlanningPanel() {
-    const me = planner();
+  function renderPlanningPanel(c) {
+    const { v } = c;
+    const me = v.players[c.planner];
 
     const cmds = el("div", { className: "choice-row" }, [el("span", { className: "choice-label", textContent: "Command" })]);
-    for (const [name, c] of Object.entries(COMMANDS)) {
-      const b = el("button", { type: "button", className: "choice wide", textContent: `${c.symbol} ${c.label}` });
-      b.dataset.command = name;
-      if (draft.command === name) b.classList.add("selected");
-      b.addEventListener("click", () => chooseCommand(name));
-      cmds.append(b);
+    for (const [name, cm] of Object.entries(COMMANDS)) {
+      cmds.append(
+        button(`${cm.symbol} ${cm.label}`, "choice wide" + (draft.command === name ? " selected" : ""), () => chooseCommand(name), {
+          command: name,
+        }),
+      );
     }
 
     const prios = el("div", { className: "choice-row" }, [el("span", { className: "choice-label", textContent: "Priority" })]);
     PRIORITIES.forEach((n) => {
-      const b = el("button", { type: "button", className: "choice", textContent: n });
-      b.dataset.priority = n;
+      const b = button(String(n), "choice" + (draft.priority === n ? " selected" : ""), () => choosePriority(n), { priority: n });
       b.disabled = !me.tokens.includes(n);
       if (b.disabled) {
-        b.title =
-          n === me.lostToken
-            ? "Lost for your first cycle (from your starting track position)"
-            : "Already used — comes back once all are used";
+        b.title = n === me.lostToken ? "Lost for your first cycle (from your starting track position)" : "Already used — comes back once all are used";
         if (n === me.lostToken) b.classList.add("lost");
       }
-      if (draft.priority === n) b.classList.add("selected");
-      b.addEventListener("click", () => choosePriority(n));
       prios.append(b);
     });
 
     const info = [`Facing ${ARROWS[me.facing]} ${me.facing}.`];
     if (me.lostToken) info.push(`No token ${me.lostToken} this first cycle.`);
     if (draft.command && draft.command !== "stay") {
-      const t = resolveCommand(me, draft.command);
-      if (!inBounds(t.row, t.col)) info.push("⚠ From here this walks off the board!");
+      const t = E.resolveCommand(me, draft.command);
+      if (!E.inBounds(t.row, t.col)) info.push("⚠ From here this walks off the board!");
     }
-    if (round === 1) info.push("Round 1: the player last in priority order does not move.");
+    if (v.round === 1) info.push("Round 1: the player last in priority order does not move.");
 
-    const lock = el("button", { type: "button", className: "primary", textContent: "Lock in plan" });
+    const lock = button("Lock in plan", "primary", lockIn);
     lock.disabled = draft.command === null || draft.priority === null;
-    lock.addEventListener("click", lockIn);
 
     panelEl.append(
       cmds,
       prios,
       el("p", { className: "info", textContent: info.join(" ") }),
-      othersTokensEl(me),
+      othersTokensEl(v, me),
       el("p", {
         className: "small",
-        textContent: "Keys: ↑ forward, ← left, → right, ↓/S stay, 1–4 priority, Enter to lock in. Others: look away!",
+        textContent:
+          "Keys: ↑ forward, ← left, → right, ↓/S stay, 1–4 priority, Enter to lock in." +
+          (mode === "local" ? " Others: look away!" : ""),
       }),
       lock,
     );
   }
 
-  function renderHandoffPanel() {
-    const done = players[planners[planIndex]];
-    const nextIndex = nextHumanPlanner(planIndex);
-    const last = nextIndex < 0;
-    const next = last ? null : players[planners[nextIndex]];
+  // Local mode: after a plan is locked in, hide it and pass the device on.
+  function renderHandoffPanel(c) {
+    const next = c.v.waitingToPlan.find((id) => !isBotSeat(c.v, id));
+    const last = next === undefined;
     panelEl.append(
-      el("p", { className: "handoff", textContent: `${done.name}'s plan is locked in and hidden.` }),
-      el("p", { textContent: last ? "All plans are locked in." : `Pass the device to ${next.name}.` }),
+      el("p", { className: "handoff", textContent: `${NAMES[handoffFrom]}'s plan is locked in and hidden.` }),
+      el("p", { textContent: last ? "All plans are locked in." : `Pass the device to ${NAMES[next]}.` }),
     );
-    const b = el("button", {
-      type: "button",
-      className: "primary",
-      textContent: last ? "Reveal plans & act" : `I'm ${next.name} — start planning`,
-    });
-    b.addEventListener("click", continueFromHandoff);
+    const b = button(last ? "Reveal plans & act" : `I'm ${NAMES[next]} — start planning`, "primary", () => act({ type: "continue" }));
     panelEl.append(b);
     b.focus({ preventScroll: true });
   }
 
-  function renderActingPanel() {
-    const current = offered();
+  // Network mode: this device has planned (or has nobody to plan for) and waits for the rest.
+  function renderWaitingToPlanPanel(c) {
+    const { v } = c;
+    const list = el("ul", { className: "plan-status" });
+    for (const p of v.players) {
+      if (!p.alive) continue;
+      const li = el("li", {
+        className: `p-text${p.id + 1}`,
+        textContent: `${displayName(v, p.id)}: ${p.planned ? "plan locked in ✓" : "still planning…"}`,
+      });
+      if (!p.planned && canTakeOver(p.id)) {
+        li.append(" ", button(`Take over ${NAMES[p.id]}`, "secondary small-btn", () => act({ type: "claim", seat: p.id }), { takeover: p.id }));
+      }
+      list.append(li);
+    }
+    const own = v.players.filter((p) => c.mine.has(p.id) && p.plan);
+    panelEl.append(
+      el("p", { className: "handoff", textContent: "Waiting for the other players to plan." }),
+      list,
+      ...own.map((p) =>
+        el("p", { className: "small", textContent: `Your plan for ${p.name}: ${commandText(p.plan.command)}, priority ${p.plan.priority}.` }),
+      ),
+    );
+  }
+
+  function renderActingPanel(c) {
+    const { v } = c;
+    const current = v.queue.find((q) => q.id === v.offered);
     const list = el("ol", { className: "queue" });
-    queue.forEach((q) => {
-      let text = `${displayName(q.id)} — priority ${q.priority}: ${commandText(q.command)}`;
+    v.queue.forEach((q) => {
+      let text = `${displayName(v, q.id)} — priority ${q.priority}: ${commandText(q.command)}`;
       if (q.done) text += ` (${q.outcome})`;
       else if (q.waiting) text += " (waiting)";
       list.append(
@@ -834,39 +643,45 @@
     });
 
     // A bot's turn: one button lets the bot choose to act or wait.
-    if (isBot(current.id)) {
-      const botB = el("button", {
-        type: "button",
-        className: "primary",
-        textContent: `▶ Let ${displayName(current.id)} make its move`,
-      });
-      botB.dataset.act = "bot";
-      botB.addEventListener("click", botStep);
+    if (isBotSeat(v, current.id)) {
       panelEl.append(
         rules,
         list,
-        el("div", { className: "act-buttons" }, [botB]),
+        el("div", { className: "act-buttons" }, [
+          button(`▶ Let ${displayName(v, current.id)} make its move`, "primary", () => act({ type: "bot" }), { act: "bot" }),
+        ]),
         el("p", {
           className: "small",
-          textContent: mustAct()
-            ? "The bot is last still to act, so it will act. Key: Enter."
-            : "The bot will choose to act now or wait. Key: Enter.",
+          textContent: v.mustAct ? "The bot is last still to act, so it will act. Key: Enter." : "The bot will choose to act now or wait. Key: Enter.",
         }),
       );
       return;
     }
 
-    const me = players[current.id];
+    // Someone on another device is choosing.
+    if (!c.mine.has(current.id)) {
+      const parts = [rules, list, el("p", { className: "handoff", textContent: `Waiting for ${NAMES[current.id]} to act or wait…` })];
+      if (canTakeOver(current.id)) {
+        parts.push(
+          el("div", { className: "act-buttons" }, [
+            button(`Take over ${NAMES[current.id]} on this device`, "secondary", () => act({ type: "claim", seat: current.id }), {
+              takeover: current.id,
+            }),
+          ]),
+        );
+      }
+      panelEl.append(...parts);
+      return;
+    }
+
+    const me = v.players[current.id];
     const staying = current.command === "stay";
-    const actB = el("button", {
-      type: "button",
-      className: "primary",
-      textContent: staying
-        ? `keep facing ${ARROWS[me.facing]} ${me.facing}`
-        : `Act now: ${commandText(current.command)}`,
-    });
-    actB.dataset.act = "now";
-    actB.addEventListener("click", () => actNow());
+    const actB = button(
+      staying ? `keep facing ${ARROWS[me.facing]} ${me.facing}` : `Act now: ${commandText(current.command)}`,
+      "primary",
+      () => act({ type: "act", seat: current.id }),
+      { act: "now" },
+    );
 
     // Acting on "stay", the pawn may also turn to face another way: the keep-facing
     // button and the three turn buttons are the same size, in a 2×2 grid.
@@ -875,21 +690,12 @@
       turnRow = el("div", { className: "stay-options" }, [actB]);
       for (const f of FACINGS) {
         if (f === me.facing) continue;
-        const b = el("button", {
-          type: "button",
-          className: "secondary",
-          textContent: `turn to face ${ARROWS[f]} ${f}`,
-        });
-        b.dataset.face = f;
-        b.addEventListener("click", () => actNow(f));
-        turnRow.append(b);
+        turnRow.append(button(`turn to face ${ARROWS[f]} ${f}`, "secondary", () => act({ type: "act", seat: current.id, facing: f }), { face: f }));
       }
     }
-    const waitB = el("button", { type: "button", textContent: "Wait", className: "secondary" });
-    waitB.dataset.act = "wait";
-    waitB.disabled = mustAct();
+    const waitB = button("Wait", "secondary", () => act({ type: "wait", seat: current.id }), { act: "wait" });
+    waitB.disabled = v.mustAct;
     if (waitB.disabled) waitB.title = "Last player still to act — must act now";
-    waitB.addEventListener("click", waitTurn);
 
     panelEl.append(
       rules,
@@ -899,21 +705,19 @@
         : [el("div", { className: "act-buttons" }, [actB, waitB])]),
       el("p", {
         className: "small",
-        textContent: staying
-          ? "Keys: Enter act now (keep facing), arrow keys stay and face that way, W wait."
-          : "Keys: Enter act now, W wait.",
+        textContent: staying ? "Keys: Enter act now (keep facing), arrow keys stay and face that way, W wait." : "Keys: Enter act now, W wait.",
       }),
     );
   }
 
-  function renderOverPanel() {
-    const b = el("button", { type: "button", className: "primary", textContent: "Play again" });
-    b.addEventListener("click", reset);
-    const change = el("button", { type: "button", className: "secondary", textContent: "Change players" });
-    change.addEventListener("click", showSetup);
+  function renderOverPanel(c) {
+    const { v } = c;
     panelEl.append(
-      el("p", { className: "handoff", textContent: `${displayName(winner.id)} wins — ${endReason}.` }),
-      el("div", { className: "act-buttons" }, [b, change]),
+      el("p", { className: "handoff", textContent: `${displayName(v, v.winner)} wins — ${v.endReason}.` }),
+      el("div", { className: "act-buttons" }, [
+        button("Play again", "primary", () => act({ type: "restart" }), { act: "restart" }),
+        button(mode === "network" ? "Back to lobby" : "Change players", "secondary", () => act({ type: "lobby" }), { act: "lobby" }),
+      ]),
     );
   }
 
@@ -921,21 +725,25 @@
 
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (phase === "acting") {
-      if (isBot(offered().id)) {
-        if (e.key === "Enter" && e.target.tagName !== "BUTTON") botStep();
+    const c = context();
+    if (c.phase === "acting") {
+      const id = c.v.offered;
+      if (isBotSeat(c.v, id)) {
+        if (e.key === "Enter" && e.target.tagName !== "BUTTON") act({ type: "bot" });
         return;
       }
+      if (!c.mine.has(id)) return;
+      const q = c.v.queue.find((x) => x.id === id);
       const arrowFacing = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" }[e.key];
-      if (arrowFacing && offered().command === "stay") {
+      if (arrowFacing && q.command === "stay") {
         e.preventDefault();
-        actNow(arrowFacing);
-      } else if (e.key === "Enter" && e.target.tagName !== "BUTTON") actNow();
-      else if (e.key === "w" || e.key === "W") waitTurn();
+        act({ type: "act", seat: id, facing: arrowFacing });
+      } else if (e.key === "Enter" && e.target.tagName !== "BUTTON") act({ type: "act", seat: id });
+      else if ((e.key === "w" || e.key === "W") && !c.v.mustAct) act({ type: "wait", seat: id });
       return;
     }
-    if (phase !== "planning") return;
-    const cmd = Object.entries(COMMANDS).find(([, c]) => c.key.includes(e.key));
+    if (c.phase !== "planning" || c.planner === null) return;
+    const cmd = Object.entries(COMMANDS).find(([, cm]) => cm.key.includes(e.key));
     if (cmd) {
       e.preventDefault();
       chooseCommand(cmd[0]);
@@ -946,7 +754,64 @@
     }
   });
 
-  resetBtn.addEventListener("click", reset);
-  newGameBtn.addEventListener("click", showSetup);
-  showSetup();
+  resetBtn.addEventListener("click", () => {
+    if (mode === "network" && !confirm("Restart the game for everyone?")) return;
+    act({ type: "restart" });
+  });
+  newGameBtn.addEventListener("click", () => {
+    if (mode === "network" && !confirm("End this game and go back to the lobby for everyone?")) return;
+    act({ type: "lobby" });
+  });
+
+  // ---------- start-up ----------
+
+  function newClientId() {
+    const bytes = new Uint8Array(12);
+    (window.crypto || {}).getRandomValues ? crypto.getRandomValues(bytes) : bytes.forEach((_, i) => (bytes[i] = Math.random() * 256));
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // Each browser tab is one client; reloading the tab keeps its colours.
+  function loadClientId() {
+    try {
+      let id = sessionStorage.getItem(CLIENT_KEY);
+      if (!id) {
+        id = newClientId();
+        sessionStorage.setItem(CLIENT_KEY, id);
+      }
+      return id;
+    } catch (e) {
+      return newClientId();
+    }
+  }
+
+  function startNetwork() {
+    mode = "network";
+    clientId = loadClientId();
+    const events = new EventSource(`api/events?client=${encodeURIComponent(clientId)}`);
+    events.onopen = () => {
+      connected = true;
+      render();
+    };
+    events.onmessage = (e) => {
+      connected = true;
+      net = JSON.parse(e.data);
+      render();
+    };
+    events.onerror = () => {
+      connected = false;
+      render();
+    };
+  }
+
+  // Served by server.js? Then play across devices; otherwise play on this device.
+  fetch("api/info", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((info) => {
+      if (info && info.sumoServer) startNetwork();
+      else mode = "local";
+      render();
+    });
+  render();
 })();

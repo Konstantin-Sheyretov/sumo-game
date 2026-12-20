@@ -452,3 +452,55 @@ button#new-game {
   min-height: 48px;
   padding: 10px 12px;
 }
+
+/* Multi-device play (when the page is served by server.js). */
+.net-banner {
+  background: var(--chosen);
+  color: var(--fg);
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.seat-status {
+  min-width: 110px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.seat-status.you {
+  color: var(--p3);
+}
+
+.join-info {
+  margin-top: 14px;
+}
+
+.join-url {
+  margin: 2px 0;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 1.05rem;
+  font-weight: 700;
+  word-break: break-all;
+}
+
+.plan-status {
+  display: inline-block;
+  text-align: left;
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+
+.plan-status li {
+  padding: 3px 0;
+}
+
+.small-btn {
+  padding: 2px 10px;
+  font-size: 0.8rem;
+}
+
+.setup-row .choice.wide {
+  white-space: nowrap;
+}
