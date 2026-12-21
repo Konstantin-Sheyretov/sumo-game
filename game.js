@@ -431,6 +431,7 @@
 
   function renderBoard(c) {
     boardEl.innerHTML = "";
+    boardEl.classList.toggle("with-avatars", Boolean(c.v && c.v.useAvatars));
     if (c.phase === "setup") {
       drawEmptyBoard();
       return;
@@ -525,6 +526,7 @@
     }
     // With avatars on, the referee is drawn at random when the game starts.
     const avatarsOn = mode === "network" ? Boolean(net && net.lobby.useAvatars) : useAvatars;
+    boardEl.classList.toggle("with-avatars", avatarsOn);
     boardEl.append(refereeEl(null, " at-center", avatarsOn));
   }
 
