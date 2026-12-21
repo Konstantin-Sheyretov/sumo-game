@@ -32,6 +32,7 @@
     // `avatar` the face its player picked (bots get a robot at random when the game starts).
     const seats = Engine.NAMES.map((_, i) => ({ type: "open", owner: null, avatar: `p${i}` }));
     let game = null; // null while in the lobby
+    let useAvatars = false; // the host can switch avatars on in the lobby
     const online = new Map(); // device id -> number of open connections
 
     // Starting the game and letting a bot move need a press from every playing device.
@@ -86,7 +87,7 @@
     }
 
     function startGame(types) {
-      game = Engine.create(types, { avatars: seats.map((s) => s.avatar) });
+      game = Engine.create(types, { avatars: seats.map((s) => s.avatar), useAvatars });
       game.start();
       autoAct();
     }
@@ -186,8 +187,14 @@
           }
           return null;
         }
+        case "useAvatars":
+          if (game) return "Avatars can only be switched in the lobby.";
+          if (!isHost(id)) return "Only the host decides whether avatars are used.";
+          useAvatars = Boolean(a.value);
+          return null;
         case "avatar": {
           if (game) return "Avatars can only be changed in the lobby.";
+          if (!useAvatars) return "Avatars are switched off for this game.";
           if (!validSeat(a.seat)) return "No such colour.";
           const s = seats[a.seat];
           if (s.type === "bot") return "Bots get a robot avatar at random.";
@@ -261,6 +268,7 @@
             online: s.owner ? isOnline(s.owner) : false,
           })),
           spectators: [...online.keys()].filter((c) => !isPlayer(c)).length,
+          useAvatars,
           join: join(),
         },
         votes: kind

@@ -4,7 +4,10 @@ A browser sumo game for 4 players on a 4×4 grid, played on one shared screen.
 
 ## Rules
 
-Before the game, each person picks an avatar (8 goofy faces, female and male); each bot
+Avatars are **off by default** (plain numbered pawns and a plain referee). The game's
+host can switch them on: on one device in the setup screen, in multi-device play in the
+lobby (only the host). With avatars on, each person picks an avatar (8 goofy faces,
+female and male); each bot
 gets one of 4 robot avatars at random (one is female), never the same as another bot's. When the game
 starts, each colour is dealt a random corner, and one of 3 referees is picked at random.
 

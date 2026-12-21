@@ -79,7 +79,9 @@
 
   // seatTypes: one "human" or "bot" per colour.
   // options.avatars: the player avatar ("p0"…) each person picked, by colour.
+  // options.useAvatars: show avatars at all (off by default: plain numbered pawns).
   function create(seatTypes, options = {}) {
+    const useAvatars = Boolean(options.useAvatars);
     const random = options.random || Math.random;
     const seats = seatTypes.slice();
     const isBot = (id) => seats[id] === "bot";
@@ -490,7 +492,8 @@
     // What the players in `viewerIds` may see. During planning, other players' plans,
     // tokens and cycles are hidden (only what was public when planning began is shown).
     function view(viewerIds = []) {
-      if (phase === "idle") return { phase, seats: seats.slice(), avatars: avatars.slice(), log: [] };
+      const shownAvatars = useAvatars ? avatars.slice() : seats.map(() => null);
+      if (phase === "idle") return { phase, seats: seats.slice(), useAvatars, avatars: shownAvatars, log: [] };
       const viewers = new Set(viewerIds);
       const planning = phase === "planning";
       const hidden = (id) => planning && !viewers.has(id);
@@ -502,8 +505,9 @@
         tokenCycles: TOKEN_CYCLES,
         cycle: Math.min(Math.min(...alivePlayers().map((p) => (planning ? publicCycles[p.id] : p.cycles))) + 1, TOKEN_CYCLES),
         seats: seats.slice(),
-        avatars: avatars.slice(),
-        refereeAvatar,
+        useAvatars,
+        avatars: shownAvatars,
+        refereeAvatar: useAvatars ? refereeAvatar : null,
         players: players.map((p) => ({
           id: p.id,
           name: p.name,
@@ -553,6 +557,9 @@
       // The avatars people picked (bots' robots are drawn again each game).
       get chosenAvatars() {
         return chosen.slice();
+      },
+      get useAvatars() {
+        return useAvatars;
       },
     };
   }

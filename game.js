@@ -37,6 +37,8 @@
   const AVATARS_KEY = "sumo-avatars";
   let seats = loadSeats();
   let avatars = loadAvatars(); // the avatar each person-played colour picked
+  const USE_AVATARS_KEY = "sumo-use-avatars";
+  let useAvatars = loadUseAvatars(); // off unless switched on (on one device, this device decides)
 
   let game = null;
   let handoffFrom = null;
@@ -81,6 +83,37 @@
     }
   }
 
+  function loadUseAvatars() {
+    try {
+      return localStorage.getItem(USE_AVATARS_KEY) === "on";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function saveUseAvatars() {
+    try {
+      localStorage.setItem(USE_AVATARS_KEY, useAvatars ? "on" : "off");
+    } catch (e) {
+      // Not remembered; still applies to this game.
+    }
+  }
+
+  // The "Avatars: Off / On" switch. `onSet` is null when this device may not change it.
+  function avatarsSwitch(on, onSet) {
+    const row = el("div", { className: "setup-row avatars-switch" }, [el("span", { className: "choice-label wide-label", textContent: "Avatars" })]);
+    if (!onSet) {
+      row.append(el("span", { className: "seat-status", textContent: `${on ? "On" : "Off"} (the host decides)` }));
+      return row;
+    }
+    for (const [value, label] of [[false, "Off"], [true, "On"]]) {
+      const b = button(label, "choice wide" + (on === value ? " selected" : ""), () => onSet(value), { avatars: value ? "on" : "off" });
+      b.setAttribute("aria-pressed", String(on === value));
+      row.append(b);
+    }
+    return row;
+  }
+
   function loadAvatars() {
     try {
       const saved = JSON.parse(localStorage.getItem(AVATARS_KEY));
@@ -102,7 +135,7 @@
   }
 
   function avatarName(id) {
-    return window.SumoAvatars.find(id).name;
+    return id ? window.SumoAvatars.find(id).name : "";
   }
 
   // A colour's name tag, with its avatar when there is one.
@@ -255,7 +288,7 @@
     if (mode === "network") return send(action);
     switch (action.type) {
       case "start":
-        game = E.create(seats, { avatars });
+        game = E.create(seats, { avatars, useAvatars });
         game.start();
         handoffFrom = null;
         break;
@@ -275,7 +308,7 @@
         game.botStep();
         break;
       case "restart":
-        game = E.create(game.seats, { avatars: game.chosenAvatars });
+        game = E.create(game.seats, { avatars: game.chosenAvatars, useAvatars: game.useAvatars });
         game.start();
         handoffFrom = null;
         break;
@@ -428,11 +461,12 @@
 
         if (refOn(row, col)) {
           cell.append(refereeEl(v.refereeAvatar));
-          label += `, Referee ${avatarName(v.refereeAvatar)}`;
+          label += v.refereeAvatar ? `, Referee ${avatarName(v.refereeAvatar)}` : ", Referee";
         }
         if (occupant) {
           cell.append(pawnEl(occupant, me ? occupant.id === me.id : occupant.id === actorId, v.avatars[occupant.id]));
-          label += `, ${occupant.name} pawn facing ${occupant.facing} (${avatarName(v.avatars[occupant.id])})`;
+          label += `, ${occupant.name} pawn facing ${occupant.facing}`;
+          if (v.avatars[occupant.id]) label += ` (${avatarName(v.avatars[occupant.id])})`;
           // Once plans are revealed, show each pending move's direction on the pawn.
           const q = v.queue ? v.queue.find((x) => x.id === occupant.id && !x.done) : null;
           if (q) {
@@ -464,14 +498,15 @@
 
     if (v.referee.state === "center") {
       const ref = refereeEl(v.refereeAvatar, " at-center");
-      ref.setAttribute("aria-label", `Referee ${avatarName(v.refereeAvatar)} on the centre point`);
+      ref.setAttribute("aria-label", `Referee${v.refereeAvatar ? ` ${avatarName(v.refereeAvatar)}` : ""} on the centre point`);
       boardEl.append(ref);
     }
   }
 
-  // The striped referee piece, with this game's referee (or a "?" before the game starts).
-  function refereeEl(avatar, extra = "") {
-    if (!avatar) return el("span", { className: `referee mystery${extra}`, textContent: "?" });
+  // The striped referee piece: this game's referee avatar, a plain "R" without avatars, or
+  // a "?" before a game with avatars starts (the referee is drawn at random then).
+  function refereeEl(avatar, extra = "", mystery = false) {
+    if (!avatar) return el("span", { className: `referee${mystery ? " mystery" : ""}${extra}`, textContent: mystery ? "?" : "R" });
     const ref = el("span", { className: `referee${extra}` });
     ref.append(avatarEl(avatar, "ref-avatar"));
     return ref;
@@ -488,7 +523,9 @@
         boardEl.append(cell);
       }
     }
-    boardEl.append(refereeEl(null, " at-center"));
+    // With avatars on, the referee is drawn at random when the game starts.
+    const avatarsOn = mode === "network" ? Boolean(net && net.lobby.useAvatars) : useAvatars;
+    boardEl.append(refereeEl(null, " at-center", avatarsOn));
   }
 
   // A pawn: the player's avatar in a ring of their colour, with a pointer showing which
@@ -497,7 +534,7 @@
     const deg = FACINGS.indexOf(player.facing) * 90;
     const pawn = el("span", { className: `pawn p${player.id + 1}` + (active ? " active" : "") }, [
       el("span", { className: "nose" }),
-      avatarEl(avatar, "avatar"),
+      avatar ? avatarEl(avatar, "avatar") : el("span", { className: "num", textContent: player.id + 1 }),
     ]);
     pawn.style.setProperty("--rot", `${deg}deg`);
     return pawn;
@@ -514,6 +551,10 @@
       "Ladies and gentlemen, robots and referees… WELCOME TO THE RING! Tonight's referee: {ref}!",
       "The crowd is ON ITS FEET! Four contenders, one ring, and {ref} keeping order. LET'S GO!",
       "It's sumo night, folks! {ref} adjusts the stripes… this is going to be MAGNIFICENT!",
+    ],
+    "start-plain": [
+      "Ladies and gentlemen… WELCOME TO THE RING! Four contenders, one referee, ZERO mercy!",
+      "The crowd is ON ITS FEET! Four wrestlers enter the ring. Only one will rule it!",
     ],
     "track-start": [
       "{who} starts at the front of the track. The pressure is ON!",
@@ -604,11 +645,14 @@
   }
 
   function shout(v, ev, index) {
-    const who = (id) => `${avatarName(v.avatars[id])} (${NAMES[id]})`;
-    const ref = avatarName(v.refereeAvatar);
+    const who = (id) => (v.avatars[id] ? `${avatarName(v.avatars[id])} (${NAMES[id]})` : NAMES[id]);
+    const ref = v.refereeAvatar ? avatarName(v.refereeAvatar) : "the referee";
     const words = { who: ev.id !== undefined ? who(ev.id) : "", ref, n: ev.round, to: ev.to, dir: ev.turn };
     let key = ev.type;
     switch (ev.type) {
+      case "start":
+        if (!v.refereeAvatar) key = "start-plain";
+        break;
       case "planning":
         key = ev.last ? "planning-last" : "planning";
         break;
@@ -639,7 +683,9 @@
     }
     const list = SHOUTS[key];
     if (!list) return null;
-    return pick(list, `${index}:${key}`).replace(/\{(\w+)\}/g, (_, k) => words[k] ?? "");
+    return pick(list, `${index}:${key}`)
+      .replace(/\{(\w+)\}/g, (_, k) => words[k] ?? "")
+      .replace(/(^|[.!?]\s+)([a-z])/g, (_, a, b) => a + b.toUpperCase()); // "the referee" starting a sentence
   }
 
   // ---------- sound for observers ----------
@@ -890,7 +936,7 @@
   function renderDevicePanel() {
     const rows = el("div", { className: "setup" });
     NAMES.forEach((name, id) => {
-      const row = el("div", { className: "setup-row" }, [tagEl(id, name, seats[id] === "bot" ? null : avatars[id])]);
+      const row = el("div", { className: "setup-row" }, [tagEl(id, name, seats[id] === "bot" || !useAvatars ? null : avatars[id])]);
       for (const [value, label] of [["human", "Person"], ["bot", "Bot 🤖"]]) {
         const b = button(
           label,
@@ -906,6 +952,7 @@
         row.append(b);
       }
       rows.append(row);
+      if (!useAvatars) return;
       if (seats[id] === "bot") {
         rows.append(el("p", { className: "small bot-note", textContent: "🤖 This bot gets a robot avatar at random." }));
       } else {
@@ -925,7 +972,15 @@
       el("p", {
         className: "small",
         textContent:
-          "Set each colour to a person or a bot, and pick each person's avatar. The starting corners and the referee are drawn at random when the game starts. Bots plan instantly; when a bot is to act or wait, press its button to let it choose.",
+          (useAvatars
+            ? "Set each colour to a person or a bot, and pick each person's avatar. The starting corners and the referee are drawn at random when the game starts."
+            : "Set each colour to a person or a bot. The starting corners are drawn at random when the game starts.") +
+          " Bots plan instantly; when a bot is to act or wait, press its button to let it choose.",
+      }),
+      avatarsSwitch(useAvatars, (on) => {
+        useAvatars = on;
+        saveUseAvatars();
+        render();
       }),
       rows,
       button(allBots ? "Start game (watch the bots)" : "Start game", "primary", () => act({ type: "start" })),
@@ -936,7 +991,7 @@
   function renderLobbyPanel() {
     const rows = el("div", { className: "setup" });
     net.lobby.seats.forEach((s, id) => {
-      const row = el("div", { className: "setup-row" }, [tagEl(id, NAMES[id], s.type === "bot" ? null : s.avatar)]);
+      const row = el("div", { className: "setup-row" }, [tagEl(id, NAMES[id], s.type === "bot" || !net.lobby.useAvatars ? null : s.avatar)]);
       // Only the host decides which colours are bots.
       const isHost = net.you.host;
       if (s.type === "bot") {
@@ -957,6 +1012,7 @@
         if (isHost) row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
       }
       rows.append(row);
+      if (!net.lobby.useAvatars) return;
       // People pick their own avatar; a colour nobody has taken yet can be set by any player.
       if (s.type !== "bot") {
         const mayPick = s.owner === "you" || (!s.owner && mayVote());
@@ -982,8 +1038,8 @@
     const hostNote = el("p", {
       className: "small host-note",
       textContent: net.you.host
-        ? "You're the host: you decide which colours are bots."
-        : `The host${hostSeats ? ` (${hostSeats})` : ""} decides which colours are bots.`,
+        ? "You're the host: you decide which colours are bots, and whether avatars are used."
+        : `The host${hostSeats ? ` (${hostSeats})` : ""} decides which colours are bots, and whether avatars are used.`,
     });
     const spectators = net.lobby.spectators
       ? el("p", { className: "small", textContent: `Watching: ${net.lobby.spectators} device${net.lobby.spectators === 1 ? "" : "s"}.` })
@@ -1012,9 +1068,10 @@
       el("p", {
         className: "small",
         textContent:
-          "Pick the colour you'll play on this device, and your avatar. Every colour needs a player or a bot before the game can start. The starting corners and the referee are drawn at random.",
+          `Pick the colour you'll play on this device${net.lobby.useAvatars ? ", and your avatar" : ""}. Every colour needs a player or a bot before the game can start. The starting corners${net.lobby.useAvatars ? " and the referee" : ""} are drawn at random.`,
       }),
       hostNote,
+      avatarsSwitch(net.lobby.useAvatars, net.you.host ? (on) => act({ type: "useAvatars", value: on }) : null),
       rows,
       start,
       ready ? pressesEl() : el("p", { className: "small", textContent: "Waiting for every open colour to be picked…" }),
@@ -1143,7 +1200,8 @@
       if (q.done) text += ` (${q.outcome})`;
       else if (q.waiting) text += " (waiting)";
       const li = el("li", { className: `p-text${q.id + 1}` + (q.done ? " done" : "") + (q === current ? " current" : "") });
-      li.append(avatarEl(v.avatars[q.id], "mini-avatar"), text);
+      if (v.avatars[q.id]) li.append(avatarEl(v.avatars[q.id], "mini-avatar"));
+      li.append(text);
       list.append(li);
     });
 
