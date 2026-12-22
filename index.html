@@ -13,15 +13,12 @@
     <p id="status" aria-live="polite"></p>
     <div id="track" aria-label="Turn order track, leftmost acts first on ties"></div>
     <div id="board" role="grid" aria-label="4 by 4 game board"></div>
-    <section id="announcer" aria-live="polite" hidden></section>
     <section id="panel" aria-live="polite"></section>
     <details class="rules">
       <summary>Rules</summary>
       <p>Each round has two phases.</p>
-      <p>Before the game, each person picks an avatar; bots get a robot at random. When the game
-        starts, each colour is dealt a random corner, and the referee is picked at random.</p>
-      <p>Every pawn faces a direction (shown by its pointer). Each pawn starts facing the next
-        corner clockwise.</p>
+      <p>Every pawn faces a direction (shown by its pointer). Each pawn starts facing the next pawn
+        clockwise.</p>
       <p><strong>Planning:</strong> one by one, each player secretly picks a command and a priority
         number from 1 to 4. Commands: <em>forward</em> (move one square ahead), <em>left</em> /
         <em>right</em> (turn 90° that way, then move one square), or <em>stay</em>. When you act on a
@@ -53,11 +50,6 @@
       <p><strong>Bots:</strong> on the setup screen (<em>New game</em>), any colour can be played
         by a bot. Bots plan without seeing anyone's hidden plan. When it is a bot's turn to act or
         wait, press <em>Let … make its move</em> (or Enter) and the bot makes its choice.</p>
-      <p><strong>Several devices:</strong> to give each player their own phone, one player picks
-        <em>Host a room</em> and shares the room code; the others pick <em>Join a room</em>. (Or,
-        on a Wi-Fi network with no internet, run the small game server: see the README.) Starting the game and moving a bot then wait for
-        every player's device to press. A device without a colour is a spectator and sees no
-        hidden plans, but gets live commentary from the announcer.</p>
       <p>The game ends after everyone has used up their priority tokens 5 times (19 rounds). The
         player furthest left on the track wins — or the last pawn standing, if only one is left
         earlier.</p>
@@ -68,11 +60,7 @@
     </div>
     <ul id="log" aria-label="Game history"></ul>
   </main>
-  <script src="avatars.js"></script>
-  <script src="sound.js"></script>
   <script src="bot.js"></script>
-  <script src="engine.js"></script>
-  <script src="room.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

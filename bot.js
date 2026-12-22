@@ -48,7 +48,7 @@
   const OPPONENT_TEMPERATURE = 4; // lower = opponents assumed to play their best move more often
   const PICK_MARGIN = 0.75; // the bot picks at random among plans this close to the best
 
-  // ---------- simulator (mirrors the rules in engine.js) ----------
+  // ---------- simulator (mirrors the rules in game.js) ----------
 
   function clone(s) {
     return {
