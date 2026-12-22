@@ -12,7 +12,7 @@ const Bot = require("../bot.js");
 const SIZE = 4;
 const PRIORITIES = [1, 2, 3, 4];
 const TOKEN_CYCLES = 5;
-const MAX_ROUNDS = TOKEN_CYCLES * PRIORITIES.length - 1;
+const MAX_ROUNDS = TOKEN_CYCLES * (PRIORITIES.length - 1);
 const START = [
   { row: 0, col: 0, facing: "right" },
   { row: 0, col: SIZE - 1, facing: "down" },
@@ -47,20 +47,22 @@ function playGame(seats) {
   };
   s.track.forEach((id, i) => {
     s.players[id].tokens = PRIORITIES.filter((n) => n !== PRIORITIES[i]);
+    // (Later hand-outs below use the track as it stands then.)
   });
 
   for (;;) {
     const alive = s.players.filter((p) => p.alive);
+    // Each time tokens are handed out, a player loses the one matching their track place.
+    for (const p of alive) {
+      if (p.tokens.length === 0) p.tokens = PRIORITIES.filter((n) => n !== PRIORITIES[s.track.indexOf(p.id)]);
+    }
     const plans = {};
     for (const p of alive) {
       plans[p.id] = seats[p.id] === "b" ? Bot.plan(s, p.id) : randomPlan(s, p.id);
     }
     for (const p of alive) {
       p.tokens = p.tokens.filter((t) => t !== plans[p.id].priority);
-      if (p.tokens.length === 0) {
-        p.tokens = PRIORITIES.slice();
-        p.cycles++;
-      }
+      if (p.tokens.length === 0) p.cycles++;
     }
     s.queue = Bot.buildQueue(s, plans);
     // The choice goes round in priority order; the last player still to act must act.

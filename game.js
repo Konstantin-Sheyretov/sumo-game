@@ -4,8 +4,10 @@
   const SIZE = 4;
   const PRIORITIES = [1, 2, 3, 4];
   const TOKEN_CYCLES = 5; // the game ends once every player has used all tokens this many times
-  // The first cycle is one round short, because each player starts without one token.
-  const MAX_ROUNDS = TOKEN_CYCLES * PRIORITIES.length - 1;
+  // Every time the tokens are handed out (at the start and after each cycle), each player
+  // loses one, so a cycle lasts one round less than there are tokens.
+  const CYCLE_ROUNDS = PRIORITIES.length - 1;
+  const MAX_ROUNDS = TOKEN_CYCLES * CYCLE_ROUNDS;
   const NAMES = ["Red", "Blue", "Green", "Yellow"];
 
   // Facings in clockwise order, so turning right is +1 and turning left is -1.
@@ -118,13 +120,6 @@
   function reset() {
     makePlayers();
     track = shuffle(players.map((p) => p.id));
-    // For their first cycle, each player loses the token matching their track position:
-    // leftmost loses 1 (the highest priority), next loses 2, and so on.
-    track.forEach((id, i) => {
-      const p = players[id];
-      p.lostToken = PRIORITIES[i];
-      p.tokens = PRIORITIES.filter((n) => n !== p.lostToken);
-    });
     round = 1;
     winner = null;
     endReason = "";
@@ -132,11 +127,20 @@
     const bots = players.filter((p) => isBot(p.id)).map((p) => p.name);
     if (bots.length) log(`Bots: ${bots.join(", ")}`);
     log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`);
-    log(
-      `First cycle without: ${track.map((id) => `${NAMES[id]} token ${players[id].lostToken}`).join(", ")}`,
-      "plan",
-    );
+    handOutTokens(players);
     startPlanning();
+  }
+
+  // Each time the tokens are handed out — at the start, and whenever a player has used
+  // them all — each player gets all of them except the one matching their place on the
+  // track at that moment: leftmost loses 1 (the highest priority), next loses 2, and so on.
+  function handOutTokens(who) {
+    for (const p of who) {
+      p.lostToken = PRIORITIES[track.indexOf(p.id)];
+      p.tokens = PRIORITIES.filter((n) => n !== p.lostToken);
+    }
+    const order = track.filter((id) => who.some((p) => p.id === id));
+    log(`New tokens: ${order.map((id) => `${NAMES[id]} without ${players[id].lostToken}`).join(", ")}`, "plan");
   }
 
   // ---------- helpers ----------
@@ -238,6 +242,9 @@
     plans = {};
     planners = alivePlayers().map((p) => p.id);
     planIndex = 0;
+    // Whoever has used all their tokens gets new ones now, by their current track place.
+    const empty = alivePlayers().filter((p) => p.tokens.length === 0);
+    if (empty.length) handOutTokens(empty);
     publicTokens = players.map((p) => p.tokens.slice());
     draft = { command: null, priority: null };
     log(`— Round ${round}/${MAX_ROUNDS}: planning —`, "round");
@@ -263,11 +270,9 @@
   function commitPlan(p, plan) {
     plans[p.id] = { command: plan.command, priority: plan.priority };
     p.tokens = p.tokens.filter((t) => t !== plan.priority);
-    if (p.tokens.length === 0) {
-      p.tokens = PRIORITIES.slice();
-      p.cycles++;
-      p.lostToken = null;
-    }
+    // Used them all: the cycle is complete. New tokens are handed out when the next
+    // round's planning starts (by the track as it stands then).
+    if (p.tokens.length === 0) p.cycles++;
   }
 
   // Index of the next person (not a bot) still to plan after `from`, or -1.
@@ -759,7 +764,7 @@
       if (b.disabled) {
         b.title =
           n === me.lostToken
-            ? "Lost for your first cycle (from your starting track position)"
+            ? "Not yours this cycle (from your track position when the tokens were handed out)"
             : "Already used — comes back once all are used";
         if (n === me.lostToken) b.classList.add("lost");
       }
@@ -769,7 +774,7 @@
     });
 
     const info = [`Facing ${ARROWS[me.facing]} ${me.facing}.`];
-    if (me.lostToken) info.push(`No token ${me.lostToken} this first cycle.`);
+    if (me.lostToken) info.push(`No token ${me.lostToken} this cycle (your track place).`);
     if (draft.command && draft.command !== "stay") {
       const t = resolveCommand(me, draft.command);
       if (!inBounds(t.row, t.col)) info.push("⚠ From here this walks off the board!");

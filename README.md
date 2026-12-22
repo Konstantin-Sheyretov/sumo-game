@@ -15,11 +15,11 @@ Each round has two phases.
   - **forward:** move one square ahead;
   - **left** or **right:** turn 90° that way, then move one square;
   - **stay:** when you act on it, you may also turn your pawn to face any direction;
-- the priority is a number from 1 to 4. Each number can be used once. After a player
-  has used all of them, they get all four back.
-- In the first cycle each player is missing one token, set by their random starting
-  track position: the leftmost player loses 1 (the highest priority), the next loses
-  2, then 3, then 4. So the first cycle is 3 rounds long.
+- the priority is a number from 1 to 4. Each number can be used once.
+- Every time tokens are handed out (at the start, and after a player has used all of
+  theirs), each player gets all four except the one matching their place on the track at
+  that moment: the leftmost player loses 1 (the highest priority), the next loses 2,
+  then 3, then 4. So every cycle is 3 rounds long.
 
 While planning, you can see which priority tokens each other player had left when the
 round's planning began (that's public: it follows from the priorities already revealed).
@@ -49,7 +49,7 @@ its own and only moves when pushed. A pawn that pushes the referee off the board
 out, and the referee leaves the game.
 
 **End.** The game ends after every player has used up their priority tokens 5 times
-(19 rounds). The player furthest left on the track wins. If only one pawn is left
+(15 rounds). The player furthest left on the track wins. If only one pawn is left
 earlier, that pawn wins.
 
 ## Bots
