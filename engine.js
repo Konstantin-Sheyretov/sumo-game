@@ -544,6 +544,9 @@
       botStep,
       view,
       isBot,
+      isAlive(id) {
+        return Boolean(players && players[id] && players[id].alive);
+      },
       get phase() {
         return phase;
       },

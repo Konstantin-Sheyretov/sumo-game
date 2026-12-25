@@ -39,6 +39,9 @@
   let avatars = loadAvatars(); // the avatar each person-played colour picked
   const USE_AVATARS_KEY = "sumo-use-avatars";
   let useAvatars = loadUseAvatars(); // off unless switched on (on one device, this device decides)
+  // Per colour: let bots move without that player pressing (on unless switched off).
+  const AUTO_KEY = "sumo-auto-bots";
+  let autoBots = loadAutoBots();
 
   let game = null;
   let handoffFrom = null;
@@ -81,6 +84,42 @@
     } catch (e) {
       // Not saved; the choice still applies to this game.
     }
+  }
+
+  function loadAutoBots() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(AUTO_KEY));
+      if (Array.isArray(saved) && saved.length === NAMES.length && saved.every((x) => typeof x === "boolean")) return saved;
+    } catch (e) {
+      // Fall back to all on.
+    }
+    return NAMES.map(() => true);
+  }
+
+  function saveAutoBots() {
+    try {
+      localStorage.setItem(AUTO_KEY, JSON.stringify(autoBots));
+    } catch (e) {
+      // Not remembered; still applies to this game.
+    }
+  }
+
+  // The "⚡ Auto bots" switch for one colour. `onSet` is null when this device may not change it.
+  function autoBotsButton(seat, on, onSet) {
+    const b = button(on ? "⚡ Auto bots: on" : "⚡ Auto bots: off", "choice wide auto-bots" + (on ? " selected" : ""), () => onSet && onSet(!on), {
+      auto: `${seat}`,
+    });
+    b.setAttribute("aria-pressed", String(on));
+    b.title = on ? "Bots move without waiting for this player to press" : "This player presses to let each bot move";
+    b.disabled = !onSet;
+    return b;
+  }
+
+  // One device: do bots move by themselves? Only while every person still in the game has
+  // auto on; once no person is left, observers step through with the bot's button.
+  function localAuto() {
+    const people = NAMES.map((_, i) => i).filter((i) => !game.isBot(i) && game.isAlive(i));
+    return people.length > 0 && people.every((i) => autoBots[i]);
   }
 
   function loadUseAvatars() {
@@ -249,6 +288,11 @@
     return mode !== "network" || Boolean(net && net.you.mayVote);
   }
 
+  // Restart or end the game: anyone playing a colour, even one that is out.
+  function mayManage() {
+    return mode !== "network" || Boolean(net && net.you.mayManage);
+  }
+
   // Network mode: who has pressed for the action that is waiting (start, or a bot's move).
   function pressesEl() {
     const votes = net && net.votes;
@@ -259,7 +303,7 @@
       list.append(
         el("li", {
           className: d.pressed ? "pressed" : "",
-          textContent: `${d.you ? `You (${name})` : name}: ${d.pressed ? "pressed ✓" : "waiting…"}`,
+          textContent: `${d.you ? `You (${name})` : name}: ${d.auto ? "auto ✓" : d.pressed ? "pressed ✓" : "waiting…"}`,
         }),
       );
     }
@@ -318,6 +362,11 @@
     }
     // Once everyone has planned (and nobody is looking at the hand-over screen), act.
     if (game && game.phase === "planning" && handoffFrom === null && game.allPlanned()) game.startActing();
+    // Bots whose move nobody has to confirm play on straight away.
+    for (let n = 0; n < 200 && game && game.phase === "acting" && game.isBot(game.offeredId) && localAuto(); n++) {
+      game.botStep();
+      if (game.phase === "planning" && game.allPlanned()) game.startActing();
+    }
     render();
   }
 
@@ -379,8 +428,8 @@
     renderLog(c);
     renderAnnouncer(c);
     const inGame = c.phase !== "setup";
-    resetBtn.hidden = !inGame || !mayVote();
-    newGameBtn.hidden = !inGame || !mayVote();
+    resetBtn.hidden = !inGame || !mayManage();
+    newGameBtn.hidden = !inGame || !mayManage();
     newGameBtn.textContent = mode === "network" ? "Back to lobby" : "New game";
   }
 
@@ -415,7 +464,8 @@
     let info = c.phase === "setup" ? "" : `Round ${v.round}/${v.maxRounds} · token cycle ${v.cycle}/${v.tokenCycles}`;
     if (mode === "network") {
       const you = [...c.mine].map((id) => NAMES[id]);
-      info += `${info ? " · " : ""}${you.length ? `You: ${you.join(", ")}` : "You're watching (spectator)"}`;
+      const status = net.you.out ? `You're out (${you.join(", ")}): watching` : you.length ? `You: ${you.join(", ")}` : "You're watching (spectator)";
+      info += `${info ? " · " : ""}${status}`;
     }
     roundEl.textContent = info;
   }
@@ -795,7 +845,8 @@
   function isObserver(c) {
     if (c.phase === "setup" || !c.v) return false;
     if (mode === "network") return Boolean(net && net.you.spectator);
-    return c.v.seats.every((s) => s === "bot");
+    // One device: watching once every pawn still in the game is a bot.
+    return c.v.players.every((p) => !p.alive || c.v.seats[p.id] === "bot");
   }
 
   function renderAnnouncer(c) {
@@ -953,6 +1004,15 @@
         b.setAttribute("aria-pressed", String(seats[id] === value));
         row.append(b);
       }
+      if (seats[id] === "human") {
+        row.append(
+          autoBotsButton(id, autoBots[id], (on) => {
+            autoBots[id] = on;
+            saveAutoBots();
+            render();
+          }),
+        );
+      }
       rows.append(row);
       if (!useAvatars) return;
       if (seats[id] === "bot") {
@@ -1012,6 +1072,11 @@
         row.append(el("span", { className: "seat-status", textContent: "Open" }));
         row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
         if (isHost) row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
+      }
+      // Each player chooses whether bots wait for their press.
+      if (s.type !== "bot") {
+        const mine = s.owner === "you" || (!s.owner && mayVote());
+        row.append(autoBotsButton(id, s.autoBots, mine ? (on) => act({ type: "autoBots", seat: id, value: on }) : null));
       }
       rows.append(row);
       if (!net.lobby.useAvatars) return;
@@ -1217,7 +1282,9 @@
     // every player has pressed it).
     if (isBotSeat(v, current.id)) {
       const parts = [rules, list];
-      if (mayVote()) parts.push(el("div", { className: "act-buttons" }, [pressButton(`▶ Let ${displayName(v, current.id)} make its move`, "bot")]));
+      const autoHere = mode === "network" && net.you.auto;
+      if (mayVote() && !autoHere) parts.push(el("div", { className: "act-buttons" }, [pressButton(`▶ Let ${displayName(v, current.id)} make its move`, "bot")]));
+      if (autoHere) parts.push(el("p", { className: "handoff", textContent: "⚡ You let bots move automatically. Waiting for the other players to press…" }));
       if (mode === "network") parts.push(pressesEl());
       parts.push(
         el("p", {
@@ -1226,7 +1293,7 @@
         }),
       );
       const pressed = mode === "network" && net.votes && net.votes.youPressed;
-      if (mayVote() && !pressed) parts[parts.length - 1].textContent += " Key: Enter.";
+      if (mayVote() && !pressed && !autoHere) parts[parts.length - 1].textContent += " Key: Enter.";
       panelEl.append(...parts);
       return;
     }
@@ -1286,7 +1353,7 @@
   function renderOverPanel(c) {
     const { v } = c;
     panelEl.append(el("p", { className: "handoff", textContent: `${displayName(v, v.winner)} wins — ${v.endReason}.` }));
-    if (!mayVote()) {
+    if (!mayManage()) {
       panelEl.append(el("p", { className: "small", textContent: "The players can start another game." }));
       return;
     }

@@ -30,7 +30,8 @@
 
     // Each colour is "open" (for a person) or "bot"; `owner` is the device playing it, and
     // `avatar` the face its player picked (bots get a robot at random when the game starts).
-    const seats = Engine.NAMES.map((_, i) => ({ type: "open", owner: null, avatar: `p${i}` }));
+    // `autoBots`: that colour's player lets bots move without pressing (on unless switched off).
+    const seats = Engine.NAMES.map((_, i) => ({ type: "open", owner: null, avatar: `p${i}`, autoBots: true }));
     let game = null; // null while in the lobby
     let useAvatars = false; // the host can switch avatars on in the lobby
     const online = new Map(); // device id -> number of open connections
@@ -48,20 +49,41 @@
       return seats.map((s, i) => (s.owner === id ? i : -1)).filter((i) => i >= 0);
     }
 
-    // Devices that play at least one colour and are connected. Offline devices are not
+    // A colour still in play: any picked colour in the lobby; in a game, only if its pawn
+    // is still on the board. A player whose colours are all out becomes an observer.
+    function activeSeat(i) {
+      return seats[i].type !== "bot" && (!game || game.isAlive(i));
+    }
+
+    function activeSeatsOf(id) {
+      return seatsOf(id).filter(activeSeat);
+    }
+
+    // Devices with a colour still in play that are connected. Offline devices are not
     // waited for, so a phone that drops out can't freeze the game (its colour can be taken over).
     function playingDevices() {
-      return [...new Set(seats.map((s) => s.owner).filter((id) => id && isOnline(id)))];
+      return [...new Set(seats.map((s, i) => (activeSeat(i) ? s.owner : null)).filter((id) => id && isOnline(id)))];
     }
 
     function isPlayer(id) {
-      return seatsOf(id).length > 0;
+      return activeSeatsOf(id).length > 0;
     }
 
-    // Spectators (devices with no colour) may only press when no player is connected at all,
-    // e.g. in a game of bots.
+    // Spectators (devices with no colour still in play) may only press when no player is
+    // connected at all, e.g. in a game of bots.
     function mayVote(id) {
       return isPlayer(id) || playingDevices().length === 0;
+    }
+
+    // Restarting or ending the game: anyone who plays a colour (even one that is out).
+    function mayManage(id) {
+      return seatsOf(id).length > 0 || playingDevices().length === 0;
+    }
+
+    // A device that lets bots move by itself: all its colours still in play have auto on.
+    function autoDevice(id) {
+      const mine = activeSeatsOf(id);
+      return mine.length > 0 && mine.every((i) => seats[i].autoBots);
     }
 
     // The action that is waiting for presses right now, if any.
@@ -71,16 +93,24 @@
     }
 
     // Once every playing device has pressed (or, with no player connected, anyone has), the
-    // waiting action happens. Also checked when a device disconnects.
+    // waiting action happens. For a bot's move, devices on auto count as having pressed, so
+    // if every player is on auto the bots just play on. Checked after every request and when
+    // a device disconnects.
     function completeIfReady() {
-      const kind = voteKind();
-      if (!kind || votes.size === 0) return;
-      const needed = playingDevices();
-      if (needed.length && !needed.every((d) => votes.has(d))) return;
-      votes.clear();
-      if (kind === "start") {
-        startGame(seats.map((s) => (s.type === "bot" ? "bot" : "human")));
-      } else {
+      for (let n = 0; n < 200; n++) {
+        const kind = voteKind();
+        if (!kind) return;
+        const needed = playingDevices();
+        const ready =
+          kind === "bot" && needed.length
+            ? needed.every((d) => votes.has(d) || autoDevice(d))
+            : votes.size > 0 && needed.every((d) => votes.has(d));
+        if (!ready) return;
+        votes.clear();
+        if (kind === "start") {
+          startGame(seats.map((s) => (s.type === "bot" ? "bot" : "human")));
+          return;
+        }
         game.botStep();
         autoAct();
       }
@@ -149,6 +179,8 @@
       // Any change other than a press clears the presses, so everyone confirms what they see.
       if (!error && a.type !== "start" && a.type !== "bot" && a.type !== "unpress") votes.clear();
       if (voteKind() !== before) votes.clear();
+      // A person's move may hand the turn to a bot that everyone lets play on its own.
+      if (!error && game) completeIfReady();
       return error;
     }
 
@@ -237,13 +269,21 @@
           votes.add(id);
           completeIfReady();
           return null;
+        case "autoBots": {
+          if (game) return "This can only be changed before the game starts.";
+          if (!validSeat(a.seat)) return "No such colour.";
+          const s = seats[a.seat];
+          if (s.owner ? s.owner !== id : !mayVote(id)) return "You can only change this for your own colour.";
+          s.autoBots = Boolean(a.value);
+          return null;
+        }
         case "restart":
           if (!game) return "No game is running.";
-          if (!mayVote(id)) return "Only players can restart the game.";
+          if (!mayManage(id)) return "Only players can restart the game.";
           startGame(game.seats);
           return null;
         case "lobby":
-          if (!mayVote(id)) return "Only players can end the game.";
+          if (!mayManage(id)) return "Only players can end the game.";
           game = null;
           return null;
         default:
@@ -258,12 +298,21 @@
     function messageFor(id) {
       const kind = voteKind();
       return {
-        you: { seats: seatsOf(id), spectator: !isPlayer(id), mayVote: mayVote(id), host: isHost(id) },
+        you: {
+          seats: seatsOf(id),
+          spectator: !isPlayer(id),
+          out: Boolean(game) && seatsOf(id).length > 0 && !isPlayer(id),
+          mayVote: mayVote(id),
+          mayManage: mayManage(id),
+          auto: autoDevice(id),
+          host: isHost(id),
+        },
         host: { seats: host ? seatsOf(host) : [], online: Boolean(host && isOnline(host)) },
         lobby: {
           seats: seats.map((s) => ({
             type: s.type,
             avatar: s.avatar,
+            autoBots: s.autoBots,
             owner: s.owner === null ? null : s.owner === id ? "you" : "other",
             online: s.owner ? isOnline(s.owner) : false,
           })),
@@ -275,7 +324,12 @@
           ? {
               kind,
               youPressed: votes.has(id),
-              devices: playingDevices().map((d) => ({ seats: seatsOf(d), you: d === id, pressed: votes.has(d) })),
+              devices: playingDevices().map((d) => ({
+                seats: activeSeatsOf(d),
+                you: d === id,
+                pressed: votes.has(d) || (kind === "bot" && autoDevice(d)),
+                auto: kind === "bot" && autoDevice(d),
+              })),
             }
           : null,
         game: game ? game.view(seatsOf(id)) : null,
