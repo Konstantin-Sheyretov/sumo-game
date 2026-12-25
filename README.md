@@ -4,8 +4,15 @@ A browser sumo game for 4 players on a 4×4 grid, played on one shared screen.
 
 ## Rules
 
+Avatars are **off by default** (plain numbered pawns and a plain referee). The game's
+host can switch them on: on one device in the setup screen, in multi-device play in the
+lobby (only the host). With avatars on, each person picks an avatar (8 goofy faces,
+female and male); each bot
+gets one of 4 robot avatars at random (one is female), never the same as another bot's. When the game
+starts, each colour is dealt a random corner, and one of 3 referees is picked at random.
+
 Every pawn faces a direction, shown by its pointer. Each pawn starts facing the next
-pawn clockwise.
+corner clockwise.
 
 Each round has two phases.
 
@@ -15,11 +22,11 @@ Each round has two phases.
   - **forward:** move one square ahead;
   - **left** or **right:** turn 90° that way, then move one square;
   - **stay:** when you act on it, you may also turn your pawn to face any direction;
-- the priority is a number from 1 to 4. Each number can be used once.
-- Every time tokens are handed out (at the start, and after a player has used all of
-  theirs), each player gets all four except the one matching their place on the track at
-  that moment: the leftmost player loses 1 (the highest priority), the next loses 2,
-  then 3, then 4. So every cycle is 3 rounds long.
+- the priority is a number from 1 to 4. Each number can be used once. After a player
+  has used all of them, they get all four back.
+- In the first cycle each player is missing one token, set by their random starting
+  track position: the leftmost player loses 1 (the highest priority), the next loses
+  2, then 3, then 4. So the first cycle is 3 rounds long.
 
 While planning, you can see which priority tokens each other player had left when the
 round's planning began (that's public: it follows from the priorities already revealed).
@@ -49,7 +56,7 @@ its own and only moves when pushed. A pawn that pushes the referee off the board
 out, and the referee leaves the game.
 
 **End.** The game ends after every player has used up their priority tokens 5 times
-(15 rounds). The player furthest left on the track wins. If only one pawn is left
+(19 rounds). The player furthest left on the track wins. If only one pawn is left
 earlier, that pawn wins.
 
 ## Bots
@@ -86,7 +93,101 @@ buttons or keys **1–4**, then **Lock in plan** (or press Enter).
 
 To play locally, open `index.html` in a browser; there's no build step.
 
+## Playing on several devices
+
+There are two ways to give each player their own phone. Both play the same way (see
+"How it plays" below).
+
+### Online room (nothing to install)
+
+On the game's page, choose **Host a room** and **Create a room**. You get a 5-letter
+room code and a link; the others choose **Join a room** and enter the code, or just open
+the link. Devices can be on the same Wi-Fi or anywhere on the internet.
+
+- The game runs in the host's browser, so the host must keep the page open (and the
+  screen on) until the game is over. Closing it ends the game for everyone.
+- The free [PeerJS](https://peerjs.com) service introduces the devices to each other;
+  after that, the game goes directly between them (or through PeerJS's free relay on
+  networks that block direct connections). All devices need internet access.
+- The host's browser holds everyone's plans, so a host who knows their way around the
+  browser's developer tools could peek. Fine between friends.
+- PeerJS 1.5.5 is included in `vendor/` (MIT licence). To use your own PeerServer
+  instead of the free one, add `?peerHost=…&peerPort=…&peerPath=…&peerSecure=0` to the
+  page address.
+
+### Wi-Fi server (no internet needed)
+
+Run the small game server on one device on the network:
+
+```bash
+node server.js
+```
+
+It needs only [Node.js](https://nodejs.org) 16 or newer (no packages to install). It
+prints an address such as `http://192.168.1.23:8080/`. Open that address in the browser
+on every device, including the one running the server if someone plays on it. To use
+another port: `PORT=9000 node server.js`.
+
+### How it plays
+
+- **Lobby:** each device taps **Play it** next to its colour. Only the **host** decides
+  which colours are bots: in an online room that's the device that created it; with the
+  Wi-Fi server it's the first device to open the game (if it goes offline, the device
+  connected longest takes over). The lobby shows who the host is. Once every colour has a player or a bot, the game starts when **every
+  player's device** has pressed **Start game** (you can take a press back).
+- **Planning:** everyone plans at the same time on their own device; other players'
+  plans stay hidden until all plans are locked in.
+- **Acting:** only the player whose turn it is gets the Act / Wait buttons. A bot moves
+  once every player's device has pressed its **Let … make its move** button.
+- **Spectators:** a device that doesn't pick a colour just watches. It sees only public
+  information (during planning: who has locked in, but not their plans or tokens) and
+  can't start, restart or move bots. It can pick an open colour to join as a player.
+- **The announcer:** spectators (and anyone watching a game of only bots on one device)
+  get bombastic live commentary on the action. Players don't see it. It's made from the
+  public game history only, so it gives nothing away. Tap **🔊 Sound on** in the
+  announcer's panel for taiko-drum music, sound effects (a gong for knockouts, a fanfare
+  for the win) and the announcer reading the commentary aloud; voice and music can be
+  switched off separately. It's all made in the browser (`sound.js`): the music and
+  effects with Web Audio, the voice with the browser's built-in speech, which sounds
+  different on different devices.
+- Devices that are offline aren't waited for, so one dead phone can't freeze the game.
+- **Dropped devices:** reloading the page keeps your colour. If a device drops out for
+  good, another device can **Take over** its colour.
+- One device can play more than one colour.
+
+With the Wi-Fi server, the game lives on the server, so stopping it (Ctrl+C) ends the
+game.
+
+#### Running the server on an Android phone
+
+1. Install **Termux** from [F-Droid](https://f-droid.org/packages/com.termux/) or its
+   GitHub releases (the Play Store version is outdated).
+2. In Termux, install Node.js and git, and get the game:
+   ```bash
+   pkg install nodejs git
+   ```
+   ```bash
+   git clone https://github.com/Konstantin-Sheyretov/sumo-game.git
+   ```
+3. Start it:
+   ```bash
+   cd sumo-game && node server.js
+   ```
+4. Keep the phone awake while you play: pull down Termux's notification and tap
+   **Acquire wakelock**, or keep the screen on. Android may otherwise pause the server.
+
+**No Wi-Fi?** Turn on the hosting phone's **hotspot** and have the others join it. The
+server and the game files are all on that phone, so no internet connection is needed.
+
+iPhones can join a game in the browser like any other device, but can't run the server.
+
 ## Hosting on GitHub Pages
+
+The game is plain files with no build step: `engine.js` holds the rules and game state,
+`game.js` draws the page, `avatars.js` draws the avatars, `bot.js` is the computer
+player, `room.js` runs a
+multi-device room (lobby, presses, spectators), and `server.js` is the optional Wi-Fi
+server.
 
 The site is served by GitHub Pages straight from the `main` branch (Settings → Pages →
 Deploy from a branch), at https://konstantin-sheyretov.github.io/sumo-game/.
