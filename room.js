@@ -31,7 +31,8 @@
     // Each colour is "open" (for a person) or "bot"; `owner` is the device playing it, and
     // `avatar` the face its player picked (bots get a robot at random when the game starts).
     // `autoBots`: that colour's player lets bots move without pressing (on unless switched off).
-    const seats = Engine.NAMES.map((_, i) => ({ type: "open", owner: null, avatar: `p${i}`, autoBots: true }));
+    // `name`: the short name its player typed ("" for none).
+    const seats = Engine.NAMES.map((_, i) => ({ type: "open", owner: null, avatar: `p${i}`, autoBots: true, name: "" }));
     let game = null; // null while in the lobby
     let useAvatars = false; // the host can switch avatars on in the lobby
     const online = new Map(); // device id -> number of open connections
@@ -117,7 +118,7 @@
     }
 
     function startGame(types) {
-      game = Engine.create(types, { avatars: seats.map((s) => s.avatar), useAvatars });
+      game = Engine.create(types, { avatars: seats.map((s) => s.avatar), useAvatars, names: seats.map((s) => s.name) });
       game.start();
       autoAct();
     }
@@ -197,12 +198,14 @@
             freeAvatar(a.seat);
           }
           if (s.owner && s.owner !== id && isOnline(s.owner)) return "Someone else is playing that colour.";
+          if (s.owner !== id && !game) s.name = ""; // a new player types their own name
           s.owner = id;
           return null;
         }
         case "release":
           if (!owns(a.seat)) return "That isn't your colour.";
           seats[a.seat].owner = null;
+          if (!game) seats[a.seat].name = "";
           return null;
         case "setType": {
           if (game) return "Colours can only be changed in the lobby.";
@@ -269,6 +272,11 @@
           votes.add(id);
           completeIfReady();
           return null;
+        case "name":
+          if (game) return "Names can only be changed before the game starts.";
+          if (!owns(a.seat)) return "You can only name your own colour.";
+          seats[a.seat].name = Engine.cleanName(a.name);
+          return null;
         case "autoBots": {
           if (game) return "This can only be changed before the game starts.";
           if (!validSeat(a.seat)) return "No such colour.";
@@ -313,6 +321,7 @@
             type: s.type,
             avatar: s.avatar,
             autoBots: s.autoBots,
+            name: s.type === "bot" ? "" : s.name,
             owner: s.owner === null ? null : s.owner === id ? "you" : "other",
             online: s.owner ? isOnline(s.owner) : false,
           })),

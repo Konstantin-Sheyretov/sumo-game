@@ -4,6 +4,11 @@ A browser sumo game for 4 players on a 4×4 grid, played on one shared screen.
 
 ## Rules
 
+At setup, each person can type a **short name** (up to 12 characters) for their colour;
+on one device it's remembered, in multi-device play each player names their own colour
+in the lobby. If a name is typed, the game uses it instead of the colour's name, for
+example "Kostya, plan your action", and "Kostya (Red)" in the history.
+
 Avatars are **off by default** (plain numbered pawns and a plain referee). The game's
 host can switch them on: on one device in the setup screen, in multi-device play in the
 lobby (only the host). With avatars on, each person picks an avatar (8 goofy faces,

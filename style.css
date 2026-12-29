@@ -762,3 +762,25 @@ button#new-game {
 .choice.wide.auto-bots {
   font-size: 0.85rem;
 }
+
+/* Players' short names, typed at setup. */
+.name-input {
+  width: 11ch;
+  height: 38px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--fg);
+  background: var(--cell);
+  border: 1px solid var(--cell-border);
+  border-radius: 6px;
+}
+
+.name-input::placeholder {
+  color: var(--muted);
+}
+
+.seat-name {
+  font-weight: 700;
+  font-size: 0.9rem;
+}

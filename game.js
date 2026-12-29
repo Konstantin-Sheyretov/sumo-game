@@ -42,6 +42,9 @@
   // Per colour: let bots move without that player pressing (on unless switched off).
   const AUTO_KEY = "sumo-auto-bots";
   let autoBots = loadAutoBots();
+  // Per colour: the short name its player typed ("" for none).
+  const NAMES_KEY = "sumo-names";
+  let names = loadNames();
 
   let game = null;
   let handoffFrom = null;
@@ -84,6 +87,55 @@
     } catch (e) {
       // Not saved; the choice still applies to this game.
     }
+  }
+
+  function loadNames() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(NAMES_KEY));
+      if (Array.isArray(saved) && saved.length === NAMES.length) return saved.map((n) => E.cleanName(n));
+    } catch (e) {
+      // Fall back to no names.
+    }
+    return NAMES.map(() => "");
+  }
+
+  function saveNames() {
+    try {
+      localStorage.setItem(NAMES_KEY, JSON.stringify(names));
+    } catch (e) {
+      // Not remembered; still applies to this game.
+    }
+  }
+
+  // What to call a colour's player: their typed name, or the colour's name. In a game the
+  // names come from the game; before it, from this device's setup or the lobby.
+  function seatName(id, v) {
+    let n = "";
+    if (v && v.names) n = v.names[id];
+    else if (mode === "network") n = net && net.lobby ? net.lobby.seats[id].name : "";
+    else if (seats[id] !== "bot") n = names[id];
+    return n || NAMES[id];
+  }
+
+  // A box for typing a colour's short name. `onName` gets the cleaned name.
+  function nameInput(seat, value, onName) {
+    const input = el("input", {
+      type: "text",
+      className: "name-input",
+      value,
+      placeholder: "Name (optional)",
+      maxLength: E.NAME_MAX,
+      autocomplete: "off",
+      spellcheck: false,
+    });
+    input.dataset.nameSeat = String(seat);
+    input.setAttribute("aria-label", `${NAMES[seat]}: player's name`);
+    input.addEventListener("input", () => onName(E.cleanName(input.value), false));
+    input.addEventListener("change", () => onName(E.cleanName(input.value), true));
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") input.blur();
+    });
+    return input;
   }
 
   function loadAutoBots() {
@@ -269,7 +321,7 @@
   }
 
   function displayName(v, id) {
-    return isBotSeat(v, id) ? `${NAMES[id]} 🤖` : NAMES[id];
+    return isBotSeat(v, id) ? `${NAMES[id]} 🤖` : seatName(id, v);
   }
 
   function lobbySeat(id) {
@@ -299,7 +351,7 @@
     if (!votes || votes.devices.length === 0) return el("span");
     const list = el("ul", { className: "press-status" });
     for (const d of votes.devices) {
-      const name = d.seats.map((id) => NAMES[id]).join(" & ");
+      const name = d.seats.map((id) => seatName(id, net && net.game)).join(" & ");
       list.append(
         el("li", {
           className: d.pressed ? "pressed" : "",
@@ -332,7 +384,7 @@
     if (mode === "network") return send(action);
     switch (action.type) {
       case "start":
-        game = E.create(seats, { avatars, useAvatars });
+        game = E.create(seats, { avatars, useAvatars, names });
         game.start();
         handoffFrom = null;
         break;
@@ -352,7 +404,7 @@
         game.botStep();
         break;
       case "restart":
-        game = E.create(game.seats, { avatars: game.chosenAvatars, useAvatars: game.useAvatars });
+        game = E.create(game.seats, { avatars: game.chosenAvatars, useAvatars: game.useAvatars, names: game.names });
         game.start();
         handoffFrom = null;
         break;
@@ -420,6 +472,28 @@
   // ---------- drawing ----------
 
   function render() {
+    // Redraws (e.g. another device's update) must not throw away a name being typed.
+    const focused = document.activeElement;
+    const typing =
+      focused && focused.dataset && focused.dataset.nameSeat !== undefined
+        ? { seat: focused.dataset.nameSeat, value: focused.value, start: focused.selectionStart, end: focused.selectionEnd }
+        : null;
+    renderAll();
+    if (typing) {
+      const again = panelEl.querySelector(`input[data-name-seat="${typing.seat}"]`);
+      if (again) {
+        again.value = typing.value;
+        again.focus({ preventScroll: true });
+        try {
+          again.setSelectionRange(typing.start, typing.end);
+        } catch (e) {
+          // Some inputs don't support selection; focus is enough.
+        }
+      }
+    }
+  }
+
+  function renderAll() {
     const c = context();
     renderStatus(c);
     renderTrack(c);
@@ -441,21 +515,21 @@
       text = mode === "network" ? "Lobby: pick your colour" : mode === "local" ? "New game: choose who plays" : "";
     } else if (c.phase === "planning") {
       if (c.planner !== null) {
-        text = `${NAMES[c.planner]}, plan your action`;
+        text = `${seatName(c.planner, v)}, plan your action`;
         color = `var(--p${c.planner + 1})`;
       } else if (mode === "local") {
         text = "Planning…";
       } else {
-        text = `Waiting for ${v.waitingToPlan.map((id) => NAMES[id]).join(", ")} to plan…`;
+        text = `Waiting for ${v.waitingToPlan.map((id) => seatName(id, v)).join(", ")} to plan…`;
       }
     } else if (c.phase === "acting") {
       const id = v.offered;
       if (isBotSeat(v, id)) text = `${displayName(v, id)}'s turn to act or wait`;
-      else if (c.mine.has(id)) text = v.mustAct ? `${NAMES[id]} must act now` : `${NAMES[id]}: act now or wait?`;
-      else text = `Waiting for ${NAMES[id]} to act or wait…`;
+      else if (c.mine.has(id)) text = v.mustAct ? `${seatName(id, v)} must act now` : `${seatName(id, v)}: act now or wait?`;
+      else text = `Waiting for ${seatName(id, v)} to act or wait…`;
       color = `var(--p${id + 1})`;
     } else {
-      text = `${NAMES[v.winner]} wins!`;
+      text = `${seatName(v.winner, v)} wins!`;
       color = `var(--p${v.winner + 1})`;
     }
     statusEl.textContent = text;
@@ -463,8 +537,8 @@
 
     let info = c.phase === "setup" ? "" : `Round ${v.round}/${v.maxRounds} · token cycle ${v.cycle}/${v.tokenCycles}`;
     if (mode === "network") {
-      const you = [...c.mine].map((id) => NAMES[id]);
-      const status = net.you.out ? `You're out (${you.join(", ")}): watching` : you.length ? `You: ${you.join(", ")}` : "You're watching (spectator)";
+      const you = [...c.mine].map((id) => seatName(id, v));
+      const status = net && net.you.out ? `You're out (${you.join(", ")}): watching` : you.length ? `You: ${you.join(", ")}` : "You're watching (spectator)";
       info += `${info ? " · " : ""}${status}`;
     }
     roundEl.textContent = info;
@@ -697,7 +771,8 @@
   }
 
   function shout(v, ev, index) {
-    const who = (id) => (v.avatars[id] ? `${avatarName(v.avatars[id])} (${NAMES[id]})` : NAMES[id]);
+    // A typed name, else the avatar's name with the colour, else just the colour.
+    const who = (id) => (v.names && v.names[id] ? v.names[id] : v.avatars[id] ? `${avatarName(v.avatars[id])} (${NAMES[id]})` : NAMES[id]);
     const ref = v.refereeAvatar ? avatarName(v.refereeAvatar) : "the referee";
     const words = { who: ev.id !== undefined ? who(ev.id) : "", ref, n: ev.round, to: ev.to, dir: ev.turn };
     let key = ev.type;
@@ -1006,6 +1081,12 @@
       }
       if (seats[id] === "human") {
         row.append(
+          nameInput(id, names[id], (n) => {
+            names[id] = n;
+            saveNames();
+          }),
+        );
+        row.append(
           autoBotsButton(id, autoBots[id], (on) => {
             autoBots[id] = on;
             saveAutoBots();
@@ -1073,6 +1154,16 @@
         row.append(button("Play it", "choice wide", () => act({ type: "claim", seat: id }), { seat: `${id}-claim` }));
         if (isHost) row.append(button("Make bot", "choice wide", () => act({ type: "setType", seat: id, value: "bot" }), { seat: `${id}-bot` }));
       }
+      // Each player types a short name for their own colour.
+      if (s.owner === "you") {
+        row.append(
+          nameInput(id, s.name, (n, done) => {
+            if (done && n !== s.name) act({ type: "name", seat: id, name: n });
+          }),
+        );
+      } else if (s.name && s.type !== "bot") {
+        row.append(el("span", { className: "seat-name", textContent: s.name }));
+      }
       // Each player chooses whether bots wait for their press.
       if (s.type !== "bot") {
         const mine = s.owner === "you" || (!s.owner && mayVote());
@@ -1101,7 +1192,7 @@
           textContent: "You're watching: you'll see the game but no one's hidden plans. Pick a colour above to play instead.",
         })
       : el("span");
-    const hostSeats = net.host.seats.map((i) => NAMES[i]).join(" & ");
+    const hostSeats = net.host.seats.map((i) => seatName(i)).join(" & ");
     const hostNote = el("p", {
       className: "small host-note",
       textContent: net.you.host
@@ -1225,10 +1316,10 @@
     const next = c.v.waitingToPlan.find((id) => !isBotSeat(c.v, id));
     const last = next === undefined;
     panelEl.append(
-      el("p", { className: "handoff", textContent: `${NAMES[handoffFrom]}'s plan is locked in and hidden.` }),
-      el("p", { textContent: last ? "All plans are locked in." : `Pass the device to ${NAMES[next]}.` }),
+      el("p", { className: "handoff", textContent: `${seatName(handoffFrom, c.v)}'s plan is locked in and hidden.` }),
+      el("p", { textContent: last ? "All plans are locked in." : `Pass the device to ${seatName(next, c.v)}.` }),
     );
-    const b = button(last ? "Reveal plans & act" : `I'm ${NAMES[next]} — start planning`, "primary", () => act({ type: "continue" }));
+    const b = button(last ? "Reveal plans & act" : `I'm ${seatName(next, c.v)} — start planning`, "primary", () => act({ type: "continue" }));
     panelEl.append(b);
     b.focus({ preventScroll: true });
   }
@@ -1300,7 +1391,7 @@
 
     // Someone on another device is choosing.
     if (!c.mine.has(current.id)) {
-      const parts = [rules, list, el("p", { className: "handoff", textContent: `Waiting for ${NAMES[current.id]} to act or wait…` })];
+      const parts = [rules, list, el("p", { className: "handoff", textContent: `Waiting for ${seatName(current.id, v)} to act or wait…` })];
       if (canTakeOver(current.id)) {
         parts.push(
           el("div", { className: "act-buttons" }, [

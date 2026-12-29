@@ -36,6 +36,17 @@
   const BOT_AVATARS = 4;
   const REFEREE_AVATARS = 3;
 
+  // A player's short name: trimmed, no control or invisible characters, at most 12 long.
+  const NAME_MAX = 12;
+  function cleanName(raw) {
+    if (typeof raw !== "string") return "";
+    const plain = raw
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return Array.from(plain).slice(0, NAME_MAX).join("").trim();
+  }
+
   function validPlayerAvatar(id) {
     return typeof id === "string" && /^p\d+$/.test(id) && Number(id.slice(1)) < PLAYER_AVATARS;
   }
@@ -80,6 +91,7 @@
   // seatTypes: one "human" or "bot" per colour.
   // options.avatars: the player avatar ("p0"…) each person picked, by colour.
   // options.useAvatars: show avatars at all (off by default: plain numbered pawns).
+  // options.names: the short name each person typed, by colour ("" for none).
   function create(seatTypes, options = {}) {
     const useAvatars = Boolean(options.useAvatars);
     const random = options.random || Math.random;
@@ -90,6 +102,7 @@
       return validPlayerAvatar(a) ? a : `p${i}`;
     });
     let avatars = chosen.slice();
+    const names = NAMES.map((_, i) => (seats[i] === "bot" ? "" : cleanName(options.names && options.names[i])));
     let refereeAvatar = "r0";
 
     // phase: "idle" (not started) | "planning" | "acting" | "over"
@@ -140,9 +153,10 @@
     function start() {
       // Each colour starts in a random corner.
       const corners = shuffle([0, 1, 2, 3]);
-      players = NAMES.map((name, i) => ({
+      players = NAMES.map((colour, i) => ({
         id: i,
-        name,
+        // Shown in the history: "Kostya (Red)" when a name was typed, otherwise "Red".
+        name: names[i] ? `${names[i]} (${colour})` : colour,
         alive: true,
         tokens: PRIORITIES.slice(),
         cycles: 0, // completed cycles of priority tokens
@@ -174,8 +188,8 @@
       const bots = players.filter((p) => isBot(p.id)).map((p) => p.name);
       if (bots.length) log(`Bots: ${bots.join(", ")}`);
       log(`Starting corners: ${players.map((p) => `${p.name} ${cellName(p.row, p.col)}`).join(", ")}`, "", { type: "start" });
-      log(`Starting track: ${track.map((id) => NAMES[id]).join(", ")}`, "", { type: "track-start", id: track[0] });
-      log(`First cycle without: ${track.map((id) => `${NAMES[id]} token ${players[id].lostToken}`).join(", ")}`, "plan");
+      log(`Starting track: ${track.map((id) => players[id].name).join(", ")}`, "", { type: "track-start", id: track[0] });
+      log(`First cycle without: ${track.map((id) => `${players[id].name} token ${players[id].lostToken}`).join(", ")}`, "plan");
       startPlanning();
     }
 
@@ -238,13 +252,13 @@
         })
         .sort((a, b) => a.priority - b.priority || track.indexOf(a.id) - track.indexOf(b.id));
       log(`— Round ${round}/${MAX_ROUNDS}: acting —`, "round", { type: "acting", round });
-      queue.forEach((q) => log(`${NAMES[q.id]} planned: priority ${q.priority}, ${commandText(q.command)}`, "plan"));
+      queue.forEach((q) => log(`${players[q.id].name} planned: priority ${q.priority}, ${commandText(q.command)}`, "plan"));
       // In the first round, the player last in priority order does not get to act.
       if (round === 1) {
         const last = queue[queue.length - 1];
         last.done = true;
         last.outcome = "skipped (last in round 1)";
-        log(`${NAMES[last.id]} is last in priority order in round 1 and does not move.`, "", { type: "skip", id: last.id });
+        log(`${players[last.id].name} is last in priority order in round 1 and does not move.`, "", { type: "skip", id: last.id });
       }
       // actIndex points into `queue` at the player currently being asked.
       actIndex = queue.findIndex((q) => !q.done);
@@ -283,7 +297,7 @@
       if (phase !== "acting" || mustAct()) return false;
       const q = offered();
       q.waiting = true;
-      log(`${NAMES[q.id]} waits.`, "", { type: "wait", id: q.id });
+      log(`${players[q.id].name} waits.`, "", { type: "wait", id: q.id });
       advance();
       offered().waiting = false;
       return true;
@@ -505,6 +519,7 @@
         tokenCycles: TOKEN_CYCLES,
         cycle: Math.min(Math.min(...alivePlayers().map((p) => (planning ? publicCycles[p.id] : p.cycles))) + 1, TOKEN_CYCLES),
         seats: seats.slice(),
+        names: names.slice(),
         useAvatars,
         avatars: shownAvatars,
         refereeAvatar: useAvatars ? refereeAvatar : null,
@@ -564,6 +579,9 @@
       get useAvatars() {
         return useAvatars;
       },
+      get names() {
+        return names.slice();
+      },
     };
   }
 
@@ -579,6 +597,8 @@
     BOT_AVATARS,
     REFEREE_AVATARS,
     validPlayerAvatar,
+    cleanName,
+    NAME_MAX,
     resolveCommand,
     commandText,
     cellName,
