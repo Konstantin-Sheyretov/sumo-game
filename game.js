@@ -589,7 +589,11 @@
           label += v.refereeAvatar ? `, Referee ${avatarName(v.refereeAvatar)}` : ", Referee";
         }
         if (occupant) {
-          cell.append(pawnEl(occupant, me ? occupant.id === me.id : occupant.id === actorId, v.avatars[occupant.id]));
+          const name = v.names && v.names[occupant.id];
+          cell.append(pawnEl(occupant, me ? occupant.id === me.id : occupant.id === actorId, v.avatars[occupant.id], name));
+          // With avatars, the name goes on a label under the face (on the square, so it
+          // stays at the bottom however the pawn is turned).
+          if (name && v.avatars[occupant.id]) cell.append(el("span", { className: "pawn-label", textContent: name }));
           label += `, ${occupant.name} pawn facing ${occupant.facing}`;
           if (v.avatars[occupant.id]) label += ` (${avatarName(v.avatars[occupant.id])})`;
           // Once plans are revealed, show each pending move's direction on the pawn.
@@ -654,14 +658,21 @@
     boardEl.append(refereeEl(null, " at-center", avatarsOn));
   }
 
-  // A pawn: the player's avatar in a ring of their colour, with a pointer showing which
-  // way it faces. The face stays upright however the pawn is turned.
-  function pawnEl(player, active, avatar) {
+  // A pawn in its colour, with a pointer showing which way it faces. On it: the player's
+  // name (or number), or with avatars their face. Faces and writing stay upright however
+  // the pawn is turned; longer names are written smaller to fit.
+  function pawnEl(player, active, avatar, name) {
     const deg = FACINGS.indexOf(player.facing) * 90;
-    const pawn = el("span", { className: `pawn p${player.id + 1}` + (active ? " active" : "") }, [
-      el("span", { className: "nose" }),
-      avatar ? avatarEl(avatar, "avatar") : el("span", { className: "num", textContent: player.id + 1 }),
-    ]);
+    const parts = [el("span", { className: "nose" })];
+    if (avatar) {
+      parts.push(avatarEl(avatar, "avatar"));
+    } else {
+      const text = name || String(player.id + 1);
+      const num = el("span", { className: "num" + (name ? " named" : ""), textContent: text });
+      num.style.setProperty("--len", String(Math.max(2, Array.from(text).length)));
+      parts.push(num);
+    }
+    const pawn = el("span", { className: `pawn p${player.id + 1}` + (active ? " active" : "") }, parts);
     pawn.style.setProperty("--rot", `${deg}deg`);
     return pawn;
   }
@@ -771,8 +782,8 @@
   }
 
   function shout(v, ev, index) {
-    // A typed name, else the avatar's name with the colour, else just the colour.
-    const who = (id) => (v.names && v.names[id] ? v.names[id] : v.avatars[id] ? `${avatarName(v.avatars[id])} (${NAMES[id]})` : NAMES[id]);
+    // The announcer calls players by their goofy avatar's name and colour, or the colour.
+    const who = (id) => (v.avatars[id] ? `${avatarName(v.avatars[id])} (${NAMES[id]})` : NAMES[id]);
     const ref = v.refereeAvatar ? avatarName(v.refereeAvatar) : "the referee";
     const words = { who: ev.id !== undefined ? who(ev.id) : "", ref, n: ev.round, to: ev.to, dir: ev.turn };
     let key = ev.type;

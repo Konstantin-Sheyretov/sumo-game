@@ -784,3 +784,33 @@ button#new-game {
   font-weight: 700;
   font-size: 0.9rem;
 }
+
+/* A name written on the pawn instead of its number: sized to fit the pawn. */
+.pawn {
+  container-type: size;
+}
+
+.pawn .num.named {
+  font-size: min(clamp(1rem, 5vw, 1.6rem), calc(128cqw / var(--len)));
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+/* With avatars: the name on a small label along the bottom of the square. */
+.cell .pawn-label {
+  position: absolute;
+  left: 50%;
+  bottom: 3%;
+  transform: translateX(-50%);
+  max-width: 120%;
+  padding: 0 5px;
+  font-size: clamp(0.55rem, 2.6vw, 0.75rem);
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: #fff;
+  background: rgba(20, 20, 20, 0.8);
+  border-radius: 999px;
+  z-index: 1;
+}

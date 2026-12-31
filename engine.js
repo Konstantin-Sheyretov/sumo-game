@@ -36,8 +36,9 @@
   const BOT_AVATARS = 4;
   const REFEREE_AVATARS = 3;
 
-  // A player's short name: trimmed, no control or invisible characters, at most 12 long.
-  const NAME_MAX = 12;
+  // A player's short name: trimmed, no control or invisible characters, at most 7 long
+  // (it's written on the pawn).
+  const NAME_MAX = 7;
   function cleanName(raw) {
     if (typeof raw !== "string") return "";
     const plain = raw
