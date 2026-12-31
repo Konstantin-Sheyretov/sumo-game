@@ -25,6 +25,7 @@
   const panelEl = document.getElementById("panel");
   const logEl = document.getElementById("log");
   const announcerEl = document.getElementById("announcer");
+  const joinTopEl = document.getElementById("join-top");
   const resetBtn = document.getElementById("reset");
   const newGameBtn = document.getElementById("new-game");
 
@@ -972,6 +973,8 @@
 
   function renderPanel(c) {
     panelEl.innerHTML = "";
+    joinTopEl.innerHTML = "";
+    joinTopEl.hidden = true;
     if (mode === "network" && (!connected || errorText)) {
       const banner = el("p", {
         className: "net-banner",
@@ -1214,12 +1217,18 @@
       ? el("p", { className: "small", textContent: `Watching: ${net.lobby.spectators} device${net.lobby.spectators === 1 ? "" : "s"}.` })
       : el("span");
 
+    // How others join (room code, link and QR code): at the top of the page, above the
+    // board, so it's in view straight away.
     const info = net.lobby.join || { urls: [] };
-    const join = el("div", { className: "join-info" }, [
+    const joinText = el("div", { className: "join-text" }, [
       el("p", { className: "small", textContent: info.note || "" }),
       ...(info.code ? [el("p", { className: "room-code", textContent: info.code })] : []),
-      ...info.urls.flatMap((u) => [el("p", { className: "join-url", textContent: u }), qrEl(u)]),
+      ...info.urls.map((u) => el("p", { className: "join-url", textContent: u })),
     ]);
+    joinTopEl.append(...info.urls.slice(0, 1).map(qrEl), joinText);
+    joinTopEl.hidden = false;
+
+    const join = el("div", { className: "join-info" });
     if (link && (link.kind === "host" || link.kind === "guest")) {
       join.append(
         button(link.kind === "host" ? "Close room" : "Leave room", "secondary", leaveRoom, { act: "leave-room" }),

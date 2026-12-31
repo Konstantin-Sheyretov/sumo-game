@@ -831,3 +831,45 @@ button#new-game {
   height: auto;
   border-radius: 6px;
 }
+
+/* In the lobby: how others join, side by side above the board (stacks on narrow screens). */
+#join-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 8px 0 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--cell-border);
+  border-radius: 10px;
+  background: var(--cell);
+}
+
+#join-top[hidden] {
+  display: none;
+}
+
+#join-top .qr {
+  width: 132px;
+  margin: 0;
+}
+
+#join-top .join-text {
+  flex: 1 1 150px;
+  min-width: 0;
+  text-align: center;
+}
+
+#join-top .join-text .small {
+  margin: 2px 0;
+}
+
+#join-top .room-code {
+  margin: 2px 0;
+  font-size: 1.7rem;
+}
+
+#join-top .join-url {
+  font-size: 0.8rem;
+}
