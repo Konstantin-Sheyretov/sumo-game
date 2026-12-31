@@ -606,6 +606,9 @@ button#new-game {
 
 #board.with-avatars .referee.at-center {
   inset: auto;
+  /* "inset: auto" also clears these, so set the centre point again. */
+  top: 50%;
+  left: 50%;
   width: 17%;
   height: 17%;
 }
