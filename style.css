@@ -817,3 +817,17 @@ button#new-game {
   border-radius: 999px;
   z-index: 1;
 }
+
+/* QR code for a join link (black on white, so it scans in dark mode too). */
+.qr {
+  width: min(180px, 60vw);
+  margin: 6px auto 10px;
+  line-height: 0;
+}
+
+.qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}

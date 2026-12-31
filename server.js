@@ -28,6 +28,7 @@ const FILES = {
   "/room.js": "room.js",
   "/avatars.js": "avatars.js",
   "/sound.js": "sound.js",
+  "/vendor/qrcode.js": "vendor/qrcode.js",
   "/bot.js": "bot.js",
 };
 const TYPES = {

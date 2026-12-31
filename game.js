@@ -1218,7 +1218,7 @@
     const join = el("div", { className: "join-info" }, [
       el("p", { className: "small", textContent: info.note || "" }),
       ...(info.code ? [el("p", { className: "room-code", textContent: info.code })] : []),
-      ...info.urls.map((u) => el("p", { className: "join-url", textContent: u })),
+      ...info.urls.flatMap((u) => [el("p", { className: "join-url", textContent: u }), qrEl(u)]),
     ]);
     if (link && (link.kind === "host" || link.kind === "guest")) {
       join.append(
@@ -1248,6 +1248,24 @@
       spectators,
       join,
     );
+  }
+
+  // A QR code for a join link, so other phones can scan it from this screen.
+  function qrEl(url) {
+    const box = el("div", { className: "qr" });
+    if (typeof window.qrcode !== "function") return box;
+    try {
+      const qr = window.qrcode(0, "M"); // size picked automatically, medium error correction
+      qr.addData(url);
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+      box.setAttribute("role", "img");
+      box.setAttribute("aria-label", `QR code for ${url}`);
+      box.title = "Scan with a phone camera to join";
+    } catch (e) {
+      // Too long for a QR code: the link above still works.
+    }
+    return box;
   }
 
   // The priority tokens each other player had left when this round's planning began.

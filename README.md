@@ -118,7 +118,9 @@ the link. Devices can be on the same Wi-Fi or anywhere on the internet.
   networks that block direct connections). All devices need internet access.
 - The host's browser holds everyone's plans, so a host who knows their way around the
   browser's developer tools could peek. Fine between friends.
-- PeerJS 1.5.5 is included in `vendor/` (MIT licence). To use your own PeerServer
+- The lobby shows each join link as a QR code too, so phones can join by scanning it.
+- PeerJS 1.5.5 is included in `vendor/` (MIT licence), and so is the QR code generator
+  (`qrcode-generator` 1.4.4, MIT licence). To use your own PeerServer
   instead of the free one, add `?peerHost=…&peerPort=…&peerPath=…&peerSecure=0` to the
   page address.
 
